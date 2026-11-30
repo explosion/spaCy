@@ -1501,6 +1501,7 @@ def get_words_and_spaces(
     text (str): The original text.
     RETURNS (Tuple[List[str], List[bool]]): The words and spaces.
     """
+    words = list(words)
     if "".join("".join(words).split()) != "".join(text.split()):
         raise ValueError(Errors.E194.format(text=text, words=words))
     text_words = []
