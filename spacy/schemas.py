@@ -1,6 +1,7 @@
 import inspect
 from collections import defaultdict
 from enum import Enum
+from types import GeneratorType
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -145,6 +146,13 @@ def validate_init_settings(
     RETURNS (Dict[str, Any]): The validated settings.
     """
     schema = get_arg_model(func, exclude=exclude, name="InitArgModel")
+    # Readers like srsly.read_jsonl.v1 return generators. Pydantic v2 rejects
+    # a generator for Sequence/List fields (v1 consumed it into a list), so
+    # materialize generators before validating.
+    settings = {
+        key: list(value) if isinstance(value, GeneratorType) else value
+        for key, value in settings.items()
+    }
     try:
         return schema.model_validate(settings).model_dump()
     except ValidationError as e:
