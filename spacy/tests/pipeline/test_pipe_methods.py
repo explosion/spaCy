@@ -619,6 +619,26 @@ def test_enable_disable_conflict_with_config():
             )
 
 
+@pytest.mark.issue(13591)
+@pytest.mark.parametrize("enable_type", [str, list, iter])
+def test_load_enable_component_disabled_in_saved_pipeline(tmp_path, enable_type):
+    pipeline = English()
+    pipeline.add_pipe("sentencizer")
+    pipeline.add_pipe("sentencizer", name="other")
+    pipeline.disable_pipe("sentencizer")
+    pipeline.to_disk(tmp_path)
+
+    assert spacy.load(tmp_path).pipe_names == ["other"]
+    assert spacy.load(tmp_path, enable=[]).pipe_names == ["other"]
+    enable = "sentencizer" if enable_type is str else enable_type(["sentencizer"])
+    loaded = spacy.load(tmp_path, enable=enable)
+    assert loaded.pipe_names == ["sentencizer"]
+    assert [sent.text for sent in loaded("First sentence. Next sentence!").sents] == [
+        "First sentence.",
+        "Next sentence!",
+    ]
+
+
 def test_load_disable_enable():
     """Tests spacy.load() with dis-/enabling components."""
 

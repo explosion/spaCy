@@ -597,6 +597,16 @@ def load_model_from_path(
     config_path = model_path / "config.cfg"
     overrides = dict_to_dot(config, for_overrides=True)
     config = load_config(config_path, overrides=overrides)
+    if isinstance(enable, Iterator):
+        enable = tuple(enable)
+    if (
+        enable
+        and "nlp.disabled" not in overrides
+        and "disabled" in config.get("nlp", {})
+    ):
+        # An explicit allowlist takes precedence over the saved disabled defaults.
+        config["nlp"]["disabled"] = []
+        overrides["nlp.disabled"] = []
     nlp = load_model_from_config(
         config,
         vocab=vocab,
