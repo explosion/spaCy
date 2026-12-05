@@ -1,6 +1,47 @@
 {
     "resources": [
         {
+            "id": "id-core-web",
+            "title": "id_core_web",
+            "slogan": "Indonesian pipelines for spaCy, modelled on en_core_web_sm/md/lg/trf",
+            "description": "Four Indonesian spaCy pipelines (`id_core_web_sm`, `id_core_web_md`, `id_core_web_lg` and `id_core_web_trf`), built the way the `en_core_web_*` models are: a Universal Dependencies tokenizer, morphologizer (UPOS + features), lemmatizer, dependency parser and NER with the 18 OntoNotes labels. md and lg add fastText word vectors; trf uses an IndoBERT transformer. Trained on UD Indonesian-GSD and -CSUI and the IndoNLU and IndoLEM NER sets; scored on frozen test sets reported in each model card. __Licence: CC BY-NC-SA 4.0, research use only__ (the training data includes the non-commercial IDN Tagged Corpus).",
+            "github": "kaakkkaaaa/models",
+            "url": "https://huggingface.co/firqaaa/id_core_web_sm",
+            "code_example": [
+                "# pip install https://huggingface.co/firqaaa/id_core_web_sm/resolve/main/id_core_web_sm-0.6.1-py3-none-any.whl",
+                "import spacy",
+                "",
+                "nlp = spacy.load('id_core_web_sm')",
+                "doc = nlp('Susi Susanti meraih medali emas Olimpiade Barcelona 1992 untuk Indonesia. '",
+                "          'Bandara Internasional Yogyakarta di Kabupaten Kulon Progo diresmikan pada 28 Agustus 2020 '",
+                "          'dengan biaya Rp 11 triliun.')",
+                "print([(e.text, e.label_) for e in doc.ents])",
+                "# [('Susi Susanti', 'PERSON'), ('Olimpiade Barcelona 1992', 'EVENT'), ('Indonesia', 'GPE'),",
+                "#  ('Bandara Internasional Yogyakarta', 'FAC'), ('Kabupaten Kulon Progo', 'GPE'),",
+                "#  ('28 Agustus 2020', 'DATE'), ('Rp 11 triliun', 'MONEY')]",
+                "print([(t.text, t.pos_, t.lemma_, t.dep_) for t in doc][:3])",
+                "# [('Susi', 'PROPN', 'Susi', 'nsubj'), ('Susanti', 'PROPN', 'Susanti', 'flat:name'), ('meraih', 'VERB', 'raih', 'ROOT')]"
+            ],
+            "code_language": "python",
+            "author": "firqaaa",
+            "author_links": {
+                "github": "kaakkkaaaa",
+                "website": "https://huggingface.co/firqaaa"
+            },
+            "category": [
+                "models",
+                "pipeline",
+                "research"
+            ],
+            "tags": [
+                "indonesian",
+                "ner",
+                "dependency-parsing",
+                "lemmatization"
+            ],
+            "spacy_version": 3
+        },
+        {
             "id": "TeNs",
             "title": "Temporal Expressions Normalization spaCy",
             "thumb": "https://github-production-user-asset-6210df.s3.amazonaws.com/40547052/433595900-fae3c9d9-7181-4d8b-8b49-e6dc4fca930b.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAVCODYLSA53PQK4ZA%2F20250414%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20250414T235545Z&X-Amz-Expires=300&X-Amz-Signature=e21d3c06300ceb15fa1dadd7cb60081cc9f1b35e5a7bfd07f6e8b90dd7fad9d0&X-Amz-SignedHeaders=host",
