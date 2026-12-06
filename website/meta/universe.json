@@ -8,7 +8,7 @@
             "github": "kaakkkaaaa/models",
             "url": "https://huggingface.co/firqaaa/id_core_web_sm",
             "code_example": [
-                "# pip install https://huggingface.co/firqaaa/id_core_web_sm/resolve/main/id_core_web_sm-0.6.1-py3-none-any.whl",
+                "# pip install https://huggingface.co/firqaaa/id_core_web_sm/resolve/main/id_core_web_sm-0.6.2-py3-none-any.whl",
                 "import spacy",
                 "",
                 "nlp = spacy.load('id_core_web_sm')",
