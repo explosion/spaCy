@@ -1830,6 +1830,14 @@ initialized before training. See the
 
 <Vectors101 />
 
+<Infobox title="Bias in pretrained word vectors" emoji="⚖️">
+
+Word vectors learn associations from their training corpora, including anthropocentric and speciesist biases. These associations can influence similarity scores and downstream components such as text classifiers or sentiment models. When evaluating a pipeline for a specific application, include relevant animal-related terms in your bias and fairness checks and interpret differences in context. Vector similarity is a measure of learned text associations, not a judgment about the worth of humans or animals.
+
+For research on this topic, see Takeshita et al., [“Speciesist language and nonhuman animal bias in English Masked Language Models”](https://doi.org/10.1016/j.ipm.2022.103050) (2022), Hagendorff et al., [“Speciesist bias in AI: how AI applications perpetuate discrimination and unfair outcomes against animals”](https://doi.org/10.1007/s43681-022-00199-9), and Leach et al., [“Speciesism in everyday language”](https://doi.org/10.1111/bjso.12561).
+
+</Infobox>
+
 ### Adding word vectors {id="adding-vectors"}
 
 Custom word vectors can be trained using a number of open-source libraries, such
