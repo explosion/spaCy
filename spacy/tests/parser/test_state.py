@@ -77,3 +77,18 @@ def test_R(doc):
     state.add_arc(0, 2, 0)
     assert state.R(0, 1) == 2
     assert state.n_R(0) == 2
+
+
+def test_reattach_removes_old_arc(doc):
+    # Re-attaching a child that isn't its old head's most recent child used
+    # to leave the old arc in place, because del_arc cleared a copy of it.
+    state = StateClass(doc)
+    state.add_arc(2, 0, 0)
+    state.add_arc(2, 1, 0)
+    state.add_arc(3, 0, 0)
+    assert sorted((a["head"], a["child"]) for a in state.arcs) == [(2, 1), (3, 0)]
+    assert state.n_L(2) == 1
+    assert state.L(2, 1) == 1
+    assert state.L(2, 2) == -1
+    assert state.n_L(3) == 1
+    assert state.L(3, 1) == 0

@@ -1,12 +1,8 @@
 cimport libcpp
 from cpython.exc cimport PyErr_CheckSignals, PyErr_SetFromErrno
-from cython.operator cimport dereference as deref
-from cython.operator cimport preincrement as incr
 from libc.stdint cimport uint32_t, uint64_t
 from libc.stdlib cimport calloc, free
 from libc.string cimport memcpy, memset
-from libcpp.set cimport set
-from libcpp.unordered_map cimport unordered_map
 from libcpp.vector cimport vector
 from murmurhash.mrmr cimport hash64
 
@@ -27,15 +23,24 @@ cdef struct ArcC:
 
 
 cdef cppclass StateC:
+    # The arcs are kept in flat per-token arrays, so that copying a state (as
+    # the beam does for every transition) is a few memcpy calls. Each child
+    # has one head and label. The children of each head are kept in two
+    # linked lists, one per side, from the most recently attached child
+    # (_last_left/_last_right) back through _prev_sib.
     int* _heads
+    attr_t* _labels
+    int* _prev_sib
+    int* _last_left
+    int* _last_right
+    int* _n_left
+    int* _n_right
+    unsigned char* _sent_starts
     const TokenC* _sent
     vector[int] _stack
     vector[int] _rebuffer
     vector[SpanC] _ents
-    unordered_map[int, vector[ArcC]] _left_arcs
-    unordered_map[int, vector[ArcC]] _right_arcs
     vector[libcpp.bool] _unshiftable
-    set[int] _sent_starts
     TokenC _empty_token
     int length
     int offset
@@ -43,8 +48,19 @@ cdef cppclass StateC:
 
     inline __init__(const TokenC* sent, int length) noexcept nogil:
         this._sent = sent
-        this._heads = <int*>calloc(length, sizeof(int))
-        if not (this._sent and this._heads):
+        # calloc(0, ...) may return NULL, so allocate at least one item
+        cdef int n = length if length >= 1 else 1
+        this._heads = <int*>calloc(n, sizeof(int))
+        this._labels = <attr_t*>calloc(n, sizeof(attr_t))
+        this._prev_sib = <int*>calloc(n, sizeof(int))
+        this._last_left = <int*>calloc(n, sizeof(int))
+        this._last_right = <int*>calloc(n, sizeof(int))
+        this._n_left = <int*>calloc(n, sizeof(int))
+        this._n_right = <int*>calloc(n, sizeof(int))
+        this._sent_starts = <unsigned char*>calloc(n, sizeof(unsigned char))
+        if not (this._sent and this._heads and this._labels and this._prev_sib
+                and this._last_left and this._last_right and this._n_left
+                and this._n_right and this._sent_starts):
             with gil:
                 PyErr_SetFromErrno(MemoryError)
                 PyErr_CheckSignals()
@@ -53,12 +69,22 @@ cdef cppclass StateC:
         this._b_i = 0
         for i in range(length):
             this._heads[i] = -1
+            this._prev_sib[i] = -1
+            this._last_left[i] = -1
+            this._last_right[i] = -1
             this._unshiftable.push_back(0)
         memset(&this._empty_token, 0, sizeof(TokenC))
         this._empty_token.lex = &EMPTY_LEXEME
 
     inline __dealloc__():
         free(this._heads)
+        free(this._labels)
+        free(this._prev_sib)
+        free(this._last_left)
+        free(this._last_right)
+        free(this._n_left)
+        free(this._n_right)
+        free(this._sent_starts)
 
     inline void set_context_tokens(int* ids, int n) noexcept nogil:
         cdef int i, j
@@ -162,22 +188,14 @@ cdef cppclass StateC:
         else:
             return &this._sent[i]
 
-    inline void map_get_arcs(const unordered_map[int, vector[ArcC]] &heads_arcs, vector[ArcC]* out) noexcept nogil const:
-        cdef const vector[ArcC]* arcs
-        head_arcs_it = heads_arcs.const_begin()
-        while head_arcs_it != heads_arcs.const_end():
-            arcs = &deref(head_arcs_it).second
-            arcs_it = arcs.const_begin()
-            while arcs_it != arcs.const_end():
-                arc = deref(arcs_it)
-                if arc.head != -1 and arc.child != -1:
-                    out.push_back(arc)
-                incr(arcs_it)
-            incr(head_arcs_it)
-
     inline void get_arcs(vector[ArcC]* out) noexcept nogil const:
-        this.map_get_arcs(this._left_arcs, out)
-        this.map_get_arcs(this._right_arcs, out)
+        cdef ArcC arc
+        for i in range(this.length):
+            if this._heads[i] >= 0:
+                arc.head = this._heads[i]
+                arc.child = i
+                arc.label = this._labels[i]
+                out.push_back(arc)
 
     inline int H(int child) noexcept nogil const:
         if child >= this.length or child < 0:
@@ -191,35 +209,22 @@ cdef cppclass StateC:
         else:
             return this._ents.back().start
 
-    inline int nth_child(const unordered_map[int, vector[ArcC]]& heads_arcs, int head, int idx) noexcept nogil const:
-        if idx < 1:
+    inline int nth_child(const int* last_child, int head, int idx) noexcept nogil const:
+        # The idx-th most recently attached child on one side, from 1.
+        if idx < 1 or head < 0 or head >= this.length:
             return -1
-
-        head_arcs_it = heads_arcs.const_find(head)
-        if head_arcs_it == heads_arcs.const_end():
-            return -1
-
-        cdef const vector[ArcC]* arcs = &deref(head_arcs_it).second
-
-        # Work backwards through arcs to find the arc at the
-        # requested index more quickly.
-        cdef size_t child_index = 0
-        arcs_it = arcs.const_rbegin()
-        while arcs_it != arcs.const_rend() and child_index != idx:
-            arc = deref(arcs_it)
-            if arc.child != -1:
-                child_index += 1
-                if child_index == idx:
-                    return arc.child
-            incr(arcs_it)
-
-        return -1
+        cdef int child = last_child[head]
+        cdef int i = 1
+        while child != -1 and i < idx:
+            child = this._prev_sib[child]
+            i += 1
+        return child
 
     inline int L(int head, int idx) noexcept nogil const:
-        return this.nth_child(this._left_arcs, head, idx)
+        return this.nth_child(this._last_left, head, idx)
 
     inline int R(int head, int idx) noexcept nogil const:
-        return this.nth_child(this._right_arcs, head, idx)
+        return this.nth_child(this._last_right, head, idx)
 
     inline bint empty() noexcept nogil const:
         return this._stack.size() == 0
@@ -243,14 +248,14 @@ cdef cppclass StateC:
             return 0
         elif this._sent[word].sent_start == 1:
             return 1
-        elif this._sent_starts.count(word) >= 1:
+        elif this._sent_starts[word]:
             return 1
         else:
             return 0
 
     inline void set_sent_start(int word, int value) noexcept nogil:
-        if value >= 1:
-            this._sent_starts.insert(word)
+        if value >= 1 and word >= 0 and word < this.length:
+            this._sent_starts[word] = 1
 
     inline bint has_head(int child) noexcept nogil const:
         return this._heads[child] >= 0
@@ -261,27 +266,15 @@ cdef cppclass StateC:
     inline int r_edge(int word) noexcept nogil const:
         return word
 
-    inline int n_arcs(const unordered_map[int, vector[ArcC]] &heads_arcs, int head) noexcept nogil const:
-        cdef int n = 0
-        head_arcs_it = heads_arcs.const_find(head)
-        if head_arcs_it == heads_arcs.const_end():
-            return n
-
-        cdef const vector[ArcC]* arcs = &deref(head_arcs_it).second
-        arcs_it = arcs.const_begin()
-        while arcs_it != arcs.end():
-            arc = deref(arcs_it)
-            if arc.child != -1:
-                n += 1
-            incr(arcs_it)
-
-        return n
-
     inline int n_L(int head) noexcept nogil const:
-        return n_arcs(this._left_arcs, head)
+        if head < 0 or head >= this.length:
+            return 0
+        return this._n_left[head]
 
     inline int n_R(int head) noexcept nogil const:
-        return n_arcs(this._right_arcs, head)
+        if head < 0 or head >= this.length:
+            return 0
+        return this._n_right[head]
 
     inline bint stack_is_connected() noexcept nogil const:
         return False
@@ -334,44 +327,46 @@ cdef cppclass StateC:
             this._unshiftable[item] = 0
 
     inline void add_arc(int head, int child, attr_t label) noexcept nogil:
+        if head < 0 or head >= this.length or child < 0 or child >= this.length:
+            return
         if this.has_head(child):
             this.del_arc(this.H(child), child)
-        cdef ArcC arc
-        arc.head = head
-        arc.child = child
-        arc.label = label
         if head > child:
-            this._left_arcs[arc.head].push_back(arc)
+            this._prev_sib[child] = this._last_left[head]
+            this._last_left[head] = child
+            this._n_left[head] += 1
         else:
-            this._right_arcs[arc.head].push_back(arc)
+            this._prev_sib[child] = this._last_right[head]
+            this._last_right[head] = child
+            this._n_right[head] += 1
         this._heads[child] = head
+        this._labels[child] = label
 
-    inline void map_del_arc(unordered_map[int, vector[ArcC]]* heads_arcs, int h_i, int c_i) noexcept nogil:
-        arcs_it = heads_arcs.find(h_i)
-        if arcs_it == heads_arcs.end():
-            return
-
-        arcs = &deref(arcs_it).second
-        if arcs.size() == 0:
-            return
-
-        arc = arcs.back()
-        if arc.head == h_i and arc.child == c_i:
-            arcs.pop_back()
+    inline void unlink_child(int* last_child, int* n_children, int h_i, int c_i) noexcept nogil:
+        # Remove c_i from h_i's list of children, if it's there.
+        cdef int child = last_child[h_i]
+        if child == c_i:
+            last_child[h_i] = this._prev_sib[c_i]
         else:
-            for i in range(arcs.size()-1):
-                arc = arcs.at(i)
-                if arc.head == h_i and arc.child == c_i:
-                    arc.head = -1
-                    arc.child = -1
-                    arc.label = 0
-                    break
+            while child != -1 and this._prev_sib[child] != c_i:
+                child = this._prev_sib[child]
+            if child == -1:
+                return
+            this._prev_sib[child] = this._prev_sib[c_i]
+        this._prev_sib[c_i] = -1
+        n_children[h_i] -= 1
 
     inline void del_arc(int h_i, int c_i) noexcept nogil:
+        if h_i < 0 or h_i >= this.length or c_i < 0 or c_i >= this.length:
+            return
+        if this._heads[c_i] != h_i:
+            return
         if h_i > c_i:
-            this.map_del_arc(&this._left_arcs, h_i, c_i)
+            this.unlink_child(this._last_left, this._n_left, h_i, c_i)
         else:
-            this.map_del_arc(&this._right_arcs, h_i, c_i)
+            this.unlink_child(this._last_right, this._n_right, h_i, c_i)
+        this._heads[c_i] = -1
+        this._labels[c_i] = 0
 
     inline SpanC get_ent() noexcept nogil const:
         cdef SpanC ent
@@ -398,12 +393,16 @@ cdef cppclass StateC:
         this._sent = src._sent
         this._stack = src._stack
         this._rebuffer = src._rebuffer
-        this._sent_starts = src._sent_starts
         this._unshiftable = src._unshiftable
         memcpy(this._heads, src._heads, this.length * sizeof(this._heads[0]))
+        memcpy(this._labels, src._labels, this.length * sizeof(this._labels[0]))
+        memcpy(this._prev_sib, src._prev_sib, this.length * sizeof(this._prev_sib[0]))
+        memcpy(this._last_left, src._last_left, this.length * sizeof(this._last_left[0]))
+        memcpy(this._last_right, src._last_right, this.length * sizeof(this._last_right[0]))
+        memcpy(this._n_left, src._n_left, this.length * sizeof(this._n_left[0]))
+        memcpy(this._n_right, src._n_right, this.length * sizeof(this._n_right[0]))
+        memcpy(this._sent_starts, src._sent_starts, this.length * sizeof(this._sent_starts[0]))
         this._ents = src._ents
-        this._left_arcs = src._left_arcs
-        this._right_arcs = src._right_arcs
         this._b_i = src._b_i
         this.offset = src.offset
         this._empty_token = src._empty_token
