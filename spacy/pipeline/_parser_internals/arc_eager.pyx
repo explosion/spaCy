@@ -47,17 +47,13 @@ MOVE_NAMES[BREAK] = 'B'
 
 
 cdef enum:
-    HEAD_IN_STACK = 0
-    HEAD_IN_BUFFER
-    HEAD_UNKNOWN
+    HEAD_UNKNOWN = 0
     IS_SENT_START
     SENT_START_UNKNOWN
 
 
 cdef struct GoldParseStateC:
     char* state_bits
-    int32_t* n_kids_in_buffer
-    int32_t* n_kids_in_stack
     int32_t* heads
     attr_t* labels
     int32_t** kids
@@ -66,6 +62,14 @@ cdef struct GoldParseStateC:
     int32_t stride
     weight_t push_cost
     weight_t pop_cost
+    # Where the buffer stops for the oracle, set by update_gold_state. The
+    # costs only see the buffer up to the next sentence start: the first
+    # n_rebuffer items of the rebuffer, then the tokens from the state's _b_i
+    # up to buffer_end. If buffer_end_known is false, there's no sentence
+    # start before buffer_end, and tokens past it must be checked.
+    int32_t n_rebuffer
+    int32_t buffer_end
+    int32_t buffer_end_known
 
 
 cdef GoldParseStateC create_gold_state(
@@ -79,8 +83,6 @@ cdef GoldParseStateC create_gold_state(
     gs.heads = <int32_t*>mem.alloc(gs.length, sizeof(gs.heads[0]))
     gs.n_kids = <int32_t*>mem.alloc(gs.length, sizeof(gs.n_kids[0]))
     gs.state_bits = <char*>mem.alloc(gs.length, sizeof(gs.state_bits[0]))
-    gs.n_kids_in_buffer = <int32_t*>mem.alloc(gs.length, sizeof(gs.n_kids_in_buffer[0]))
-    gs.n_kids_in_stack = <int32_t*>mem.alloc(gs.length, sizeof(gs.n_kids_in_stack[0]))
 
     for i, is_sent_start in enumerate(sent_starts):
         if is_sent_start is True:
@@ -150,48 +152,46 @@ cdef GoldParseStateC create_gold_state(
             if head != i:
                 gs.kids[head][js[head]] = i
                 js[head] += 1
-    gs.push_cost = push_cost(state, &gs)
-    gs.pop_cost = pop_cost(state, &gs)
+    update_gold_state(&gs, state)
     return gs
 
 
 cdef void update_gold_state(GoldParseStateC* gs, const StateC* s) noexcept nogil:
-    for i in range(gs.length):
-        gs.state_bits[i] = set_state_flag(
-            gs.state_bits[i],
-            HEAD_IN_BUFFER,
-            0
-        )
-        gs.state_bits[i] = set_state_flag(
-            gs.state_bits[i],
-            HEAD_IN_STACK,
-            0
-        )
-        gs.n_kids_in_stack[i] = 0
-        gs.n_kids_in_buffer[i] = 0
-
-    for i in range(s.stack_depth()):
-        s_i = s.S(i)
-        if not is_head_unknown(gs, s_i) and gs.heads[s_i] != s_i:
-            gs.n_kids_in_stack[gs.heads[s_i]] += 1
-        for kid in gs.kids[s_i][:gs.n_kids[s_i]]:
-            gs.state_bits[kid] = set_state_flag(
-                gs.state_bits[kid],
-                HEAD_IN_STACK,
-                1
-            )
-    for i in range(s.buffer_length()):
-        b_i = s.B(i)
-        if s.is_sent_start(b_i):
+    # The costs ask whether the gold heads and kids of S0, B0 and the stack
+    # items are in the stack or the buffer. Rather than working this out for
+    # every token, which meant walking the whole buffer for every state, we
+    # find where the buffer ends here, and the cost functions look up the
+    # few tokens they need.
+    cdef int i, item, last
+    gs.n_rebuffer = 0
+    for i in range(s._rebuffer.size()):
+        if s.is_sent_start(s.B(i)):
+            gs.n_rebuffer = i
+            gs.buffer_end = s._b_i
+            gs.buffer_end_known = 1
             break
-        if not is_head_unknown(gs, b_i) and gs.heads[b_i] != b_i:
-            gs.n_kids_in_buffer[gs.heads[b_i]] += 1
-        for kid in gs.kids[b_i][:gs.n_kids[b_i]]:
-            gs.state_bits[kid] = set_state_flag(
-                gs.state_bits[kid],
-                HEAD_IN_BUFFER,
-                1
-            )
+    else:
+        gs.n_rebuffer = s._rebuffer.size()
+        # Only tokens up to the furthest gold head or kid of the stack items
+        # and B0 are looked up, so we only need to scan that far.
+        last = s._b_i - 1
+        for i in range(-1, s.stack_depth()):
+            item = s.B(0) if i == -1 else s.S(i)
+            if item < 0:
+                continue
+            if not is_head_unknown(gs, item) and gs.heads[item] > last:
+                last = gs.heads[item]
+            if gs.n_kids[item] >= 1 and gs.kids[item][gs.n_kids[item]-1] > last:
+                last = gs.kids[item][gs.n_kids[item]-1]
+        if last >= s.length:
+            last = s.length - 1
+        gs.buffer_end = last + 1
+        gs.buffer_end_known = 0
+        for i in range(s._b_i, last + 1):
+            if s.is_sent_start(i):
+                gs.buffer_end = i
+                gs.buffer_end_known = 1
+                break
     gs.push_cost = push_cost(s, gs)
     gs.pop_cost = pop_cost(s, gs)
 
@@ -252,12 +252,65 @@ cdef int set_state_flag(char state_bits, char flag, int value) noexcept nogil:
         return state_bits & ~(one << flag)
 
 
-cdef int is_head_in_stack(const GoldParseStateC* gold, int i) noexcept nogil:
-    return check_state_gold(gold.state_bits[i], HEAD_IN_STACK)
+cdef int in_stack(const StateC* state, int i) noexcept nogil:
+    if i < 0:
+        return 0
+    for j in range(state.stack_depth()):
+        if state.S(j) == i:
+            return 1
+    return 0
 
 
-cdef int is_head_in_buffer(const GoldParseStateC* gold, int i) noexcept nogil:
-    return check_state_gold(gold.state_bits[i], HEAD_IN_BUFFER)
+cdef int in_buffer(const StateC* state, const GoldParseStateC* gold, int i) noexcept nogil:
+    # Whether i is in the part of the buffer the costs see: see
+    # GoldParseStateC.
+    if i < 0 or i >= state.length:
+        return 0
+    for j in range(gold.n_rebuffer):
+        if state.B(j) == i:
+            return 1
+    if i < state._b_i:
+        return 0
+    elif i < gold.buffer_end:
+        return 1
+    elif gold.buffer_end_known:
+        return 0
+    for j in range(gold.buffer_end, i + 1):
+        if state.is_sent_start(j):
+            return 0
+    return 1
+
+
+cdef int has_gold_head(const GoldParseStateC* gold, int i) noexcept nogil:
+    return i >= 0 and not is_head_unknown(gold, i) and gold.heads[i] != i
+
+
+cdef int is_head_in_stack(const StateC* state, const GoldParseStateC* gold, int i) noexcept nogil:
+    return has_gold_head(gold, i) and in_stack(state, gold.heads[i])
+
+
+cdef int is_head_in_buffer(const StateC* state, const GoldParseStateC* gold, int i) noexcept nogil:
+    return has_gold_head(gold, i) and in_buffer(state, gold, gold.heads[i])
+
+
+cdef int n_kids_in_stack(const StateC* state, const GoldParseStateC* gold, int i) noexcept nogil:
+    if i < 0:
+        return 0
+    cdef int n = 0
+    for j in range(state.stack_depth()):
+        s_j = state.S(j)
+        if has_gold_head(gold, s_j) and gold.heads[s_j] == i:
+            n += 1
+    return n
+
+
+cdef int n_kids_in_buffer(const StateC* state, const GoldParseStateC* gold, int i) noexcept nogil:
+    if i < 0:
+        return 0
+    cdef int n = 0
+    for j in range(gold.n_kids[i]):
+        n += in_buffer(state, gold, gold.kids[i][j])
+    return n
 
 
 cdef int is_head_unknown(const GoldParseStateC* gold, int i) noexcept nogil:
@@ -277,9 +330,9 @@ cdef weight_t push_cost(const StateC* state, const GoldParseStateC* gold) noexce
     b0 = state.B(0)
     if b0 < 0:
         return 9000
-    if is_head_in_stack(gold, b0):
+    if is_head_in_stack(state, gold, b0):
         cost += 1
-    cost += gold.n_kids_in_stack[b0]
+    cost += n_kids_in_stack(state, gold, b0)
     if Break.is_valid(state, 0) and is_sent_start(gold, state.B(1)):
         cost += 1
     return cost
@@ -290,9 +343,9 @@ cdef weight_t pop_cost(const StateC* state, const GoldParseStateC* gold) noexcep
     s0 = state.S(0)
     if s0 < 0:
         return 9000
-    if is_head_in_buffer(gold, s0):
+    if is_head_in_buffer(state, gold, s0):
         cost += 1
-    cost += gold.n_kids_in_buffer[s0]
+    cost += n_kids_in_buffer(state, gold, s0)
     return cost
 
 
@@ -402,9 +455,9 @@ cdef class Reduce:
         if not state.has_head(s0):
             # Decrement cost for the arcs we save, as we'll be putting this
             # back to the buffer
-            if is_head_in_stack(gold, s0):
+            if is_head_in_stack(state, gold, s0):
                 cost -= 1
-            cost -= gold.n_kids_in_stack[s0]
+            cost -= n_kids_in_stack(state, gold, s0)
         return cost
 
 
@@ -453,8 +506,8 @@ cdef class LeftArc:
             cost += gold.heads[s0] == s1
         else:
             # If there's no head, we're losing arcs between S0 and S[1:].
-            cost += is_head_in_stack(gold, s0)
-            cost += gold.n_kids_in_stack[s0]
+            cost += is_head_in_stack(state, gold, s0)
+            cost += n_kids_in_stack(state, gold, s0)
         if b0 != -1 and s0 != -1 and gold.heads[s0] == b0:
             cost -= 1
             cost += not label_is_gold(gold, s0, label)
@@ -501,7 +554,7 @@ cdef class RightArc:
         if s0 != -1 and b0 != -1 and gold.heads[b0] == s0:
             cost -= 1
             cost += not label_is_gold(gold, b0, label)
-        elif is_head_in_buffer(gold, b0) and not state.is_unshiftable(b0):
+        elif is_head_in_buffer(state, gold, b0) and not state.is_unshiftable(b0):
             cost += 1
         return cost
 
@@ -549,9 +602,9 @@ cdef class Break:
         cdef int si
         for i in range(state.stack_depth()):
             si = state.S(i)
-            if is_head_in_buffer(gold, si):
+            if is_head_in_buffer(state, gold, si):
                 cost += 1
-            cost += gold.n_kids_in_buffer[si]
+            cost += n_kids_in_buffer(state, gold, si)
             # We need to score into B[1:], so subtract deps that are at b0
             if gold.heads[b0] == si:
                 cost -= 1
