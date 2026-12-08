@@ -1162,3 +1162,30 @@ def test_training_before_update(doc):
     with pytest.raises(ValueError, match="ran_before_update"):
         for _ in generator:
             pass
+
+
+def test_training_with_integer_dropout(doc):
+    # dropout = 0 in a config parses as an int, which wasn't turned into a
+    # schedule.
+    def generate_batch():
+        yield 1, [Example(doc, doc)]
+
+    nlp = spacy.blank("en")
+    nlp.add_pipe("tagger")
+    nlp.initialize(lambda: [Example(doc, doc)])
+    generator = train_while_improving(
+        nlp,
+        nlp.create_optimizer(),
+        generate_batch(),
+        lambda: (0.0, {}),
+        dropout=0,
+        eval_frequency=100,
+        accumulate_gradient=1,
+        patience=10,
+        max_steps=1,
+        exclude=[],
+        annotating_components=[],
+        before_update=None,
+    )
+    for _ in generator:
+        pass
