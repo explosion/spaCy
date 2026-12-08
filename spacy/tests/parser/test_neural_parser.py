@@ -108,3 +108,36 @@ def test_update_doc_beam(parser, model, doc, gold):
         weights -= 0.001 * gradient
 
     parser.update_beam((doc, gold), sgd=optimize)
+
+
+@pytest.mark.parametrize("factory", ["parser", "beam_parser"])
+def test_parser_step_dropout_follows_rate(factory):
+    # The hidden layer's dropout used a fixed rate of 0.1, so training with
+    # dropout 0 (or rehearsing) still dropped units.
+    import numpy
+    from thinc.api import set_dropout_rate
+
+    from spacy.language import Language
+    from spacy.pipeline._parser_internals.stateclass import StateClass
+
+    nlp = Language()
+    parser = nlp.add_pipe(factory)
+    parser.add_label("nsubj")
+    doc = Doc(nlp.vocab, words=["a", "b", "c", "d"], heads=[1, 1, 1, 1], deps=["nsubj", "ROOT", "nsubj", "nsubj"])
+    nlp.initialize(lambda: [Example(doc.copy(), doc)])
+    # The output layer starts at zero, which would hide the dropout.
+    upper = parser.model.get_ref("upper")
+    W = upper.get_param("W")
+    upper.set_param("W", upper.ops.asarray(numpy.random.uniform(-1, 1, W.shape), dtype="f"))
+
+    def step_scores(drop):
+        set_dropout_rate(parser.model, drop)
+        step_model, _ = parser.model.begin_update([doc])
+        states = [StateClass(doc)] * 8
+        scores, _ = step_model.begin_update(states)
+        return scores
+
+    scores = step_scores(0.0)
+    assert (scores == scores[0]).all()
+    scores = step_scores(0.5)
+    assert not (scores == scores[0]).all()

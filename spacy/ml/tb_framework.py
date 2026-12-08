@@ -4,7 +4,7 @@ from .parser_model import ParserStepModel
 
 
 def TransitionModel(
-    tok2vec, lower, upper, resize_output, dropout=0.2, unseen_classes=set()
+    tok2vec, lower, upper, resize_output, dropout=0.1, unseen_classes=set()
 ):
     """Set up a stepwise transition-based model"""
     if upper is None:
@@ -22,6 +22,10 @@ def TransitionModel(
         init=init,
         attrs={
             "has_upper": has_upper,
+            # The dropout on the hidden layer of the step model. Like other
+            # dropout_rate attrs, set_dropout_rate overwrites it, so it
+            # follows the rate given to the update.
+            "dropout_rate": dropout,
             "unseen_classes": set(unseen_classes),
             "resize_output": resize_output,
         },
@@ -35,6 +39,7 @@ def forward(model, X, is_train):
         unseen_classes=model.attrs["unseen_classes"],
         train=is_train,
         has_upper=model.attrs["has_upper"],
+        dropout=model.attrs.get("dropout_rate", 0.1),
     )
 
     return step_model, step_model.finish_steps

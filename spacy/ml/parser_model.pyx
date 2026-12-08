@@ -345,7 +345,7 @@ def step_forward(model: ParserStepModel, states, is_train):
     if model.attrs["has_upper"]:
         dropout_rate = model.attrs["dropout_rate"]
         if is_train and dropout_rate > 0:
-            mask = NUMPY_OPS.get_dropout_mask(vector.shape, 0.1)
+            mask = NUMPY_OPS.get_dropout_mask(vector.shape, dropout_rate)
             vector *= mask
         scores, get_d_vector = model.vec2scores(vector, is_train)
     else:
