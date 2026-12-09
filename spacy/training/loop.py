@@ -203,8 +203,9 @@ def train_while_improving(
         checkpoints: A list of previous results, where each result is a
             (score, step, epoch) tuple.
     """
-    if isinstance(dropout, float):
-        dropouts = constant(dropout)
+    # A whole number in the config, such as dropout = 0, parses as an int.
+    if isinstance(dropout, (int, float)):
+        dropouts = constant(float(dropout))
     else:
         dropouts = dropout
     results = []
