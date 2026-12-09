@@ -123,12 +123,19 @@ def test_parser_step_dropout_follows_rate(factory):
     nlp = Language()
     parser = nlp.add_pipe(factory)
     parser.add_label("nsubj")
-    doc = Doc(nlp.vocab, words=["a", "b", "c", "d"], heads=[1, 1, 1, 1], deps=["nsubj", "ROOT", "nsubj", "nsubj"])
+    doc = Doc(
+        nlp.vocab,
+        words=["a", "b", "c", "d"],
+        heads=[1, 1, 1, 1],
+        deps=["nsubj", "ROOT", "nsubj", "nsubj"],
+    )
     nlp.initialize(lambda: [Example(doc.copy(), doc)])
     # The output layer starts at zero, which would hide the dropout.
     upper = parser.model.get_ref("upper")
     W = upper.get_param("W")
-    upper.set_param("W", upper.ops.asarray(numpy.random.uniform(-1, 1, W.shape), dtype="f"))
+    upper.set_param(
+        "W", upper.ops.asarray(numpy.random.uniform(-1, 1, W.shape), dtype="f")
+    )
 
     def step_scores(drop):
         set_dropout_rate(parser.model, drop)
