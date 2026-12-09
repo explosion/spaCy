@@ -54,6 +54,11 @@ musllinux-ppc64le-image = "musllinux_1_2"
 musllinux-s390x-image = "musllinux_1_2"
 
 [tool.cibuildwheel.linux]
+# Python's sysconfig CFLAGS include -g on manylinux/musllinux, which left full
+# debug info in the extensions and made Linux wheels ~5x their stripped size.
+# The environment table replaces the top-level one, so PIP_CONSTRAINT is
+# repeated here.
+environment = { PIP_CONSTRAINT = "build-constraints.txt", CFLAGS = "-g0", CXXFLAGS = "-g0" }
 repair-wheel-command = "auditwheel repair -w {dest_dir} {wheel}"
 
 [tool.cibuildwheel.macos]

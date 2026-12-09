@@ -214,6 +214,11 @@ def setup_package():
         ext_modules=ext_modules,
         cmdclass={"build_ext": build_ext_subclass},
         package_data={"": ["*.pyx", "*.pxd", "*.pxi"]},
+        # The Cython-generated C++ sources are only needed to build the
+        # extensions. MANIFEST.in can't keep them out of wheels, because it's
+        # applied before cythonize() writes them (on Windows they were
+        # shipped, adding ~9 MiB to each wheel).
+        exclude_package_data={"": ["*.cpp"]},
     )
 
 
