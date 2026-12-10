@@ -1,6 +1,41 @@
 {
     "resources": [
         {
+            "id": "spacy-neural-engine",
+            "title": "spaCy Neural Engine",
+            "slogan": "Persistent-worker runtime for nlp.pipe() with dedup, caching and adaptive batching",
+            "description": "spaCy Neural Engine wraps `nlp.pipe()` in a pool of persistent worker processes that load the pipeline once and are reused across calls. It deduplicates identical texts, keeps a byte-bounded LRU cache of processed Docs, sends texts longest-first with adaptive batch sizes, and records past runs in a local SQLite file to pick the number of workers. Small workloads are processed in-process automatically. Outputs (tokens, tags, entities, `doc.tensor`) are identical to plain `nlp.pipe()`. On 4 CPU cores it measured 5-7% faster than `n_process=4` on unique documents and about 2x faster on corpora with duplicates (benchmarks in the repo).",
+            "github": "markfili-sketch/spacy-neural-engine",
+            "pip": "spacy-neural-engine",
+            "code_example": [
+                "import spacy",
+                "from neural_engine import NeuralEngine",
+                "",
+                "nlp = spacy.load('en_core_web_sm')",
+                "texts = ['Apple is looking at buying a U.K. startup.'] * 1000",
+                "",
+                "with NeuralEngine(nlp, mode='balanced') as engine:",
+                "    docs = engine.process(texts)",
+                "    print(engine.last_metrics)"
+            ],
+            "code_language": "python",
+            "url": "https://github.com/markfili-sketch/spacy-neural-engine",
+            "author": "markfili-sketch",
+            "author_links": {
+                "github": "markfili-sketch"
+            },
+            "category": [
+                "standalone"
+            ],
+            "tags": [
+                "performance",
+                "multiprocessing",
+                "caching",
+                "pipe"
+            ]
+        },
+        
+        {
             "id": "TeNs",
             "title": "Temporal Expressions Normalization spaCy",
             "thumb": "https://github-production-user-asset-6210df.s3.amazonaws.com/40547052/433595900-fae3c9d9-7181-4d8b-8b49-e6dc4fca930b.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAVCODYLSA53PQK4ZA%2F20250414%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20250414T235545Z&X-Amz-Expires=300&X-Amz-Signature=e21d3c06300ceb15fa1dadd7cb60081cc9f1b35e5a7bfd07f6e8b90dd7fad9d0&X-Amz-SignedHeaders=host",
