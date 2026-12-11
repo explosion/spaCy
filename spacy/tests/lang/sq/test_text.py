@@ -1,3 +1,6 @@
+import pytest
+
+
 def test_long_text(sq_tokenizer):
     # Excerpt: European Convention on Human Rights
     text = """
@@ -20,3 +23,30 @@ përbashkët të të drejtave të njeriut nga të cilat varen;
 """
     tokens = sq_tokenizer(text)
     assert len(tokens) == 182
+
+
+@pytest.mark.parametrize(
+    "word,match",
+    [
+        ("10", True),
+        ("1,5", True),
+        ("10.000", True),
+        ("3/4", True),
+        ("një", True),
+        ("Dhjetë", True),
+        ("njëzet", True),
+        ("njëqind", True),
+        ("mijë", True),
+        ("milionë", True),
+        ("katërt", True),
+        ("nje", True),
+        ("dhjete", True),
+        ("numër", False),
+        ("shtëpi", False),
+        ("ligji", False),
+    ],
+)
+def test_sq_lex_attrs_like_number(sq_tokenizer, word, match):
+    tokens = sq_tokenizer(word)
+    assert len(tokens) == 1
+    assert tokens[0].like_num == match
