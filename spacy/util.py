@@ -322,7 +322,22 @@ class SimpleFrozenDict(dict):
     def pop(self, key, default=None):
         raise NotImplementedError(self.error)
 
-    def update(self, other):
+    def update(self, *args, **kwargs):
+        raise NotImplementedError(self.error)
+
+    def setdefault(self, *args, **kwargs):
+        raise NotImplementedError(self.error)
+
+    def clear(self):
+        raise NotImplementedError(self.error)
+
+    def popitem(self):
+        raise NotImplementedError(self.error)
+
+    def __delitem__(self, key):
+        raise NotImplementedError(self.error)
+
+    def __ior__(self, other):
         raise NotImplementedError(self.error)
 
 
@@ -364,6 +379,18 @@ class SimpleFrozenList(list):
         raise NotImplementedError(self.error)
 
     def sort(self, *args, **kwargs):
+        raise NotImplementedError(self.error)
+
+    def __setitem__(self, index, value):
+        raise NotImplementedError(self.error)
+
+    def __delitem__(self, index):
+        raise NotImplementedError(self.error)
+
+    def __iadd__(self, other):
+        raise NotImplementedError(self.error)
+
+    def __imul__(self, other):
         raise NotImplementedError(self.error)
 
 
