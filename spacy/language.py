@@ -2394,6 +2394,7 @@ def _apply_pipes(
     """
     Underscore.load_state(underscore_state)
     while True:
+        texts_with_ctx = None
         try:
             texts_with_ctx = receiver.get()
 
@@ -2416,7 +2417,8 @@ def _apply_pipes(
             )
         except Exception:
             error_msg = [(None, None, srsly.msgpack_dumps(traceback.format_exc()))]
-            padding = [(None, None, None)] * (len(texts_with_ctx) - 1)
+            n_pad = max(0, len(texts_with_ctx) - 1) if texts_with_ctx is not None else 0
+            padding = [(None, None, None)] * n_pad
             data = error_msg + padding
 
         try:
