@@ -1,6 +1,6 @@
 import sys
 from pathlib import Path
-from typing import Any, Dict, Iterable, Union
+from typing import TYPE_CHECKING as _TYPE_CHECKING, Any, Dict, Iterable, Union
 
 # set library-specific custom warning handling before doing anything else
 from .errors import setup_default_warnings
@@ -11,11 +11,11 @@ setup_default_warnings()  # noqa: E402
 from thinc.api import Config, prefer_gpu, require_cpu, require_gpu  # noqa: F401
 
 from . import (
+    displacy,  # noqa: F401
     pipeline,  # noqa: F401
     util,
 )
 from .about import __version__  # noqa: F401
-from .cli.info import info  # noqa: F401
 from .errors import Errors
 from .glossary import explain  # noqa: F401
 from .language import Language
@@ -107,3 +107,25 @@ def blank(
     # We should accept both dot notation and nested dict here for consistency
     config = util.dot_to_dict(config)
     return LangClass.from_config(config, vocab=vocab, meta=meta)
+
+
+# Importing the CLI registers every command, even for library-only users.
+if _TYPE_CHECKING:
+    from . import cli as cli
+    from .cli.info import info as info
+
+
+def __getattr__(name: str) -> Any:
+    if name in ("cli", "info"):
+        from .cli.info import info
+
+        globals()["info"] = info
+        return globals()[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__():
+    return sorted(set(globals()) | {"cli", "info"})
+
+
+__all__ = [name for name in __dir__() if not name.startswith("_")]
