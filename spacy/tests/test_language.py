@@ -778,6 +778,23 @@ def test_dot_in_factory_names(nlp):
         Language.factory("my.evil.component.v1", func=evil_component)
 
 
+@pytest.mark.parametrize("disable_first", [False, True])
+def test_remove_pipe_clears_disabled_state_on_readd(disable_first):
+    nlp = English()
+    nlp.add_pipe("sentencizer")
+    nlp.add_pipe("sentencizer", name="other")
+    nlp.disable_pipe("other")
+    if disable_first:
+        nlp.disable_pipe("sentencizer")
+
+    nlp.remove_pipe("sentencizer")
+    nlp.add_pipe("sentencizer")
+
+    assert nlp.disabled == ["other"]
+    assert nlp.pipe_names == ["sentencizer"]
+    assert [sent.text for sent in nlp("One. Two.").sents] == ["One.", "Two."]
+
+
 def test_component_return():
     """Test that an error is raised if components return a type other than a
     doc."""
