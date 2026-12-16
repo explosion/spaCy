@@ -66,6 +66,15 @@ def test_create_from_words_and_text(vocab):
         words, spaces = util.get_words_and_spaces(words + ["away"], text)
 
 
+def test_create_from_words_and_text_iterator(vocab):
+    words = ["'", "dogs", "'", "run"]
+    text = "  'dogs'\n\nrun  "
+    expected_words, expected_spaces = util.get_words_and_spaces(words, text)
+    actual_words, actual_spaces = util.get_words_and_spaces(iter(words), text)
+    assert actual_words == expected_words
+    assert actual_spaces == expected_spaces
+
+
 def test_create_with_heads_and_no_deps(vocab):
     words = "I like ginger".split()
     heads = list(range(len(words)))
