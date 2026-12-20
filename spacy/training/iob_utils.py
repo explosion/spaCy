@@ -19,8 +19,11 @@ def biluo_to_iob(tags: Iterable[str]) -> List[str]:
     for tag in tags:
         if tag is None:
             out.append(tag)
+        elif tag.startswith("U-"):
+            out.append("B-" + tag[2:])
+        elif tag.startswith("L-"):
+            out.append("I-" + tag[2:])
         else:
-            tag = tag.replace("U-", "B-", 1).replace("L-", "I-", 1)
             out.append(tag)
     return out
 
@@ -196,7 +199,8 @@ def tags_to_entities(tags: Iterable[str]) -> List[Tuple[str, int, int]]:
     To use it for Span creation, increment the end by 1."""
     entities = []
     start = None
-    for i, tag in enumerate(tags):
+    tags_list = list(tags)
+    for i, tag in enumerate(tags_list):
         if tag is None or tag.startswith("-"):
             # TODO: We shouldn't be getting these malformed inputs. Fix this.
             if start is not None:
@@ -207,18 +211,14 @@ def tags_to_entities(tags: Iterable[str]) -> List[Tuple[str, int, int]]:
             pass
         elif tag.startswith("I"):
             if start is None:
-                raise ValueError(
-                    Errors.E067.format(start="I", tags=list(tags)[: i + 1])
-                )
+                raise ValueError(Errors.E067.format(start="I", tags=tags_list[: i + 1]))
         elif tag.startswith("U"):
             entities.append((tag[2:], i, i))
         elif tag.startswith("B"):
             start = i
         elif tag.startswith("L"):
             if start is None:
-                raise ValueError(
-                    Errors.E067.format(start="L", tags=list(tags)[: i + 1])
-                )
+                raise ValueError(Errors.E067.format(start="L", tags=tags_list[: i + 1]))
             entities.append((tag[2:], start, i))
             start = None
         else:
