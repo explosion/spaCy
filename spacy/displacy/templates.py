@@ -6,10 +6,15 @@ TPL_DEP_SVG = """
 """
 
 
+TPL_DEP_TAG = (
+    '<tspan class="displacy-tag" dy="2em" fill="currentColor" x="{x}">{tag}</tspan>'
+)
+
+
 TPL_DEP_WORDS = """
 <text class="displacy-token" fill="currentColor" text-anchor="middle" y="{y}">
     <tspan class="displacy-word" fill="currentColor" x="{x}">{text}</tspan>
-    <tspan class="displacy-tag" dy="2em" fill="currentColor" x="{x}">{tag}</tspan>
+    {tags}
 </text>
 """
 
@@ -18,7 +23,7 @@ TPL_DEP_WORDS_LEMMA = """
 <text class="displacy-token" fill="currentColor" text-anchor="middle" y="{y}">
     <tspan class="displacy-word" fill="currentColor" x="{x}">{text}</tspan>
     <tspan class="displacy-lemma" dy="2em" fill="currentColor" x="{x}">{lemma}</tspan>
-    <tspan class="displacy-tag" dy="2em" fill="currentColor" x="{x}">{tag}</tspan>
+    {tags}
 </text>
 """
 
