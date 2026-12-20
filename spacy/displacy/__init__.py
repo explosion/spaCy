@@ -164,12 +164,14 @@ def parse_deps(
             for span, tag, lemma, ent_type in spans:
                 attrs = {"tag": tag, "lemma": lemma, "ent_type": ent_type}
                 retokenizer.merge(span, attrs=attrs)  # type: ignore[arg-type]
-    fine_grained = options.get("fine_grained")
+    show_both_tags = options.get("show_both_tags", False)
+    fine_grained = options.get("fine_grained") and not show_both_tags
     add_lemma = options.get("add_lemma")
     words = [
         {
             "text": w.text,
             "tag": w.tag_ if fine_grained else w.pos_,
+            **({"fine_tag": w.tag_} if show_both_tags else {}),
             "lemma": w.lemma_ if add_lemma else None,
         }
         for w in doc
