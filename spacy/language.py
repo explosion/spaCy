@@ -909,7 +909,8 @@ class Language:
         config: Dict[str, Any] = SimpleFrozenDict(),
         validate: bool = True,
     ) -> PipeCallable:
-        """Replace a component in the pipeline.
+        """Replace a component in the pipeline. If the replacement cannot be
+        created, the original component remains in the pipeline.
 
         name (str): Name of the component to replace.
         factory_name (str): Factory name of replacement component.
@@ -926,23 +927,26 @@ class Language:
         if hasattr(factory_name, "__call__"):
             err = Errors.E968.format(component=repr(factory_name), name=name)
             raise ValueError(err)
-        # We need to delegate to Language.add_pipe here instead of just writing
-        # to Language.pipeline to make sure the configs are handled correctly
+        if not isinstance(factory_name, str):
+            raise ValueError(
+                Errors.E966.format(component=repr(factory_name), name=name)
+            )
+        if "name" in config:
+            warnings.warn(
+                Warnings.W119.format(name_in_config=config.pop("name")), stacklevel=2
+            )
+
+        # Build and validate the replacement before detaching the old component.
+        pipe_component = self.create_pipe(
+            factory_name, name=name, config=config, validate=validate
+        )
         pipe_index = self.component_names.index(name)
-        self.remove_pipe(name)
-        if not len(self._components) or pipe_index == len(self._components):
-            # we have no components to insert before/after, or we're replacing the last component
-            return self.add_pipe(
-                factory_name, name=name, config=config, validate=validate
-            )
-        else:
-            return self.add_pipe(
-                factory_name,
-                name=name,
-                before=pipe_index,
-                config=config,
-                validate=validate,
-            )
+        self._components[pipe_index] = (name, pipe_component)
+        self._pipe_meta[name] = self.get_factory_meta(factory_name)
+        self.meta.get("_sourced_vectors_hashes", {}).pop(name, None)
+        self._config["initialize"]["components"].pop(name, None)
+        self._link_components()
+        return pipe_component
 
     def rename_pipe(self, old_name: str, new_name: str) -> None:
         """Rename a pipeline component.
