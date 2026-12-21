@@ -231,6 +231,17 @@ def test_replace_pipe_config(nlp):
     assert nlp.get_pipe("entity_linker").incl_prior is False
 
 
+def test_replace_disabled_pipe_keeps_replacement_disabled(nlp):
+    nlp.add_pipe("sentencizer")
+    nlp.disable_pipe("sentencizer")
+
+    replacement = nlp.replace_pipe("sentencizer", "sentencizer")
+
+    assert nlp.get_pipe("sentencizer") is replacement
+    assert nlp.pipeline == []
+    assert nlp.disabled == ["sentencizer"]
+
+
 @pytest.mark.parametrize(
     "replacement,config",
     [("unknown_factory", {}), ("sentencizer", {"punct_chars": 1})],
