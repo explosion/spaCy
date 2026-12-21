@@ -231,6 +231,23 @@ def test_replace_pipe_config(nlp):
     assert nlp.get_pipe("entity_linker").incl_prior is False
 
 
+@pytest.mark.parametrize(
+    "replacement,config",
+    [("unknown_factory", {}), ("sentencizer", {"punct_chars": 1})],
+)
+def test_replace_pipe_preserves_original_after_failure(nlp, replacement, config):
+    original = nlp.add_pipe("sentencizer", config={"punct_chars": ["!"]})
+    nlp.add_pipe("other_pipe")
+
+    with pytest.raises(ValueError):
+        nlp.replace_pipe("sentencizer", replacement, config=config)
+
+    assert nlp.pipe_names == ["sentencizer", "other_pipe"]
+    assert nlp.get_pipe("sentencizer") is original
+    assert nlp.config["components"]["sentencizer"]["punct_chars"] == ["!"]
+    assert [sent.text for sent in nlp("One! Two!").sents] == ["One!", "Two!"]
+
+
 @pytest.mark.parametrize("old_name,new_name", [("old_pipe", "new_pipe")])
 def test_rename_pipe(nlp, old_name, new_name):
     with pytest.raises(ValueError):
