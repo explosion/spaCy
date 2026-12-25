@@ -1,3 +1,4 @@
+import importlib.util
 import json
 from pathlib import Path
 
@@ -7,6 +8,18 @@ from spacy.util import registry
 
 # Path to the reference registry contents, relative to this file
 REFERENCE_FILE = Path(__file__).parent / "registry_contents.json"
+
+# Registry entries that come from optional packages via entry points. They are
+# installed with requirements.txt for development, but not with spaCy itself,
+# so they are only expected when the providing package is importable.
+OPTIONAL_ENTRY_PREFIXES = {"ml_datasets.": "ml_datasets"}
+
+
+def _optional_entry_missing(name):
+    for prefix, module in OPTIONAL_ENTRY_PREFIXES.items():
+        if name.startswith(prefix):
+            return importlib.util.find_spec(module) is None
+    return False
 
 
 @pytest.fixture
@@ -43,7 +56,9 @@ def test_registry_entries(reference_registry):
         current_entries = sorted(list(reg.get_all().keys()))
 
         # Compare entries
-        expected_set = set(expected_entries)
+        expected_set = {
+            entry for entry in expected_entries if not _optional_entry_missing(entry)
+        }
         current_set = set(current_entries)
 
         # Check for missing entries - these would indicate our new registry population
