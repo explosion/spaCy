@@ -270,7 +270,7 @@ cdef class Doc:
         self.user_hooks = {}
         self.user_token_hooks = {}
         self.user_span_hooks = {}
-        self.tensor = numpy.zeros((0,), dtype="float32")
+        self._tensor = numpy.zeros((0,), dtype="float32")
         self.user_data = {} if user_data is None else user_data
         self._vector = None
         self.noun_chunks_iterator = self.vocab.get_noun_chunks
@@ -666,6 +666,21 @@ cdef class Doc:
             return True
         else:
             return False
+
+    @property
+    def tensor(self):
+        """Container for dense per-token representations."""
+        if "tensor" in self.user_hooks:
+            return self.user_hooks["tensor"](self)
+        return self._tensor
+
+    @tensor.setter
+    def tensor(self, value):
+        self._tensor = value
+
+    @tensor.deleter
+    def tensor(self):
+        self._tensor = None
 
     @property
     def vector(self):
@@ -1469,12 +1484,12 @@ cdef class Doc:
         calling doc.extend_tensor with an array of shape (30, 64),
         doc.tensor == (30, 192).
         """
-        xp = get_array_module(self.tensor)
-        if self.tensor.size == 0:
-            self.tensor.resize(tensor.shape, refcheck=False)
-            copy_array(self.tensor, tensor)
+        xp = get_array_module(self._tensor)
+        if self._tensor.size == 0:
+            self._tensor.resize(tensor.shape, refcheck=False)
+            copy_array(self._tensor, tensor)
         else:
-            self.tensor = xp.hstack((self.tensor, tensor))
+            self._tensor = xp.hstack((self._tensor, tensor))
 
     def retokenize(self):
         """Context manager to handle retokenization of the Doc.

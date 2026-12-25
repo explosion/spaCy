@@ -200,9 +200,9 @@ def _merge(Doc doc, merges):
     # Resize the doc.tensor, if it's set. Let the last row for each token stand
     # for the merged region. To do this, we create a boolean array indicating
     # whether the row is to be deleted, then use numpy.delete
-    if doc.tensor is not None and doc.tensor.size != 0:
-        doc.tensor = _resize_tensor(
-            doc.tensor, [(m[0].start, m[0].end) for m in merges]
+    if doc._tensor is not None and doc._tensor.size != 0:
+        doc._tensor = _resize_tensor(
+            doc._tensor, [(m[0].start, m[0].end) for m in merges]
         )
     # Memorize span roots and sets dependencies of the newly merged
     # tokens to the dependencies of their roots.
@@ -340,24 +340,24 @@ def _split(Doc doc, int token_index, orths, heads, attrs):
         doc._realloc(doc.max_length * 2)
     # Move tokens after the split to create space for the new tokens
     doc.length = len(doc) + nb_subtokens -1
-    to_process_tensor = (doc.tensor is not None and doc.tensor.size != 0)
+    to_process_tensor = (doc._tensor is not None and doc._tensor.size != 0)
     if to_process_tensor:
-        xp = get_array_module(doc.tensor)
+        xp = get_array_module(doc._tensor)
         if xp is numpy:
-            doc.tensor = xp.append(
-                doc.tensor,
-                xp.zeros((nb_subtokens, doc.tensor.shape[1]), dtype="float32"),
+            doc._tensor = xp.append(
+                doc._tensor,
+                xp.zeros((nb_subtokens, doc._tensor.shape[1]), dtype="float32"),
                 axis=0
             )
         else:
-            shape = (doc.tensor.shape[0] + nb_subtokens, doc.tensor.shape[1])
+            shape = (doc._tensor.shape[0] + nb_subtokens, doc._tensor.shape[1])
             resized_array = xp.zeros(shape, dtype="float32")
-            resized_array[:doc.tensor.shape[0]] = doc.tensor[:doc.tensor.shape[0]]
-            doc.tensor = resized_array
+            resized_array[:doc._tensor.shape[0]] = doc._tensor[:doc._tensor.shape[0]]
+            doc._tensor = resized_array
     for token_to_move in range(orig_length - 1, token_index, -1):
         doc.c[token_to_move + nb_subtokens - 1] = doc.c[token_to_move]
         if to_process_tensor:
-            doc.tensor[token_to_move + nb_subtokens - 1] = doc.tensor[token_to_move]
+            doc._tensor[token_to_move + nb_subtokens - 1] = doc._tensor[token_to_move]
     # Host the tokens in the newly created space
     cdef int idx_offset = 0
     for i, orth in enumerate(orths):
@@ -370,8 +370,8 @@ def _split(Doc doc, int token_index, orths, heads, attrs):
         token.norm = 0  # reset norm
         if to_process_tensor:
             # setting the tensors of the split tokens to array of zeros
-            doc.tensor[token_index + i:token_index + i + 1] = \
-                xp.zeros((1, doc.tensor.shape[1]), dtype="float32")
+            doc._tensor[token_index + i:token_index + i + 1] = \
+                xp.zeros((1, doc._tensor.shape[1]), dtype="float32")
         # Update the character offset of the subtokens
         if i != 0:
             token.idx = orig_token.idx + idx_offset

@@ -464,9 +464,10 @@ cdef class Token:
 
     @property
     def tensor(self):
-        if self.doc.tensor is None:
+        tensor = self.doc.tensor
+        if tensor is None:
             return None
-        return self.doc.tensor[self.i]
+        return tensor[self.i]
 
     @property
     def n_lefts(self):

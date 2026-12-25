@@ -472,6 +472,51 @@ def test_doc_api_right_edge(en_vocab):
     assert doc[6].right_edge.text == ","
 
 
+@pytest.mark.issue(4439)
+def test_doc_api_tensor_hook(en_vocab):
+    doc = Doc(en_vocab, words=["one", "two"])
+    stored = numpy.zeros((2, 3), dtype="f")
+    computed = numpy.arange(6, dtype="f").reshape(2, 3)
+    calls = []
+
+    def get_tensor(current_doc):
+        calls.append(current_doc)
+        return computed
+
+    doc.user_hooks["tensor"] = get_tensor
+    doc.tensor = stored
+    assert not calls
+    assert doc.tensor is computed
+    assert_array_equal(doc[1].tensor, computed[1])
+    assert_array_equal(doc[:1].tensor, computed[:1])
+    assert calls == [doc, doc, doc]
+    del doc.user_hooks["tensor"]
+    assert doc.tensor is stored
+    del doc.tensor
+    assert doc.tensor is None
+    assert doc[0].tensor is None
+    assert doc[:].tensor is None
+
+
+@pytest.mark.issue(4439)
+def test_doc_api_tensor_hook_storage(en_vocab):
+    doc = Doc(en_vocab, words=["one", "two"])
+    stored = numpy.arange(6, dtype="f").reshape(2, 3)
+
+    def get_tensor(current_doc):
+        return numpy.ones((len(current_doc), 2), dtype="f")
+
+    doc.user_hooks["tensor"] = get_tensor
+    doc.extend_tensor(stored)
+    with doc.retokenize() as retokenizer:
+        retokenizer.merge(doc[:])
+    assert_array_equal(doc.tensor, numpy.ones((1, 2), dtype="f"))
+    restored = Doc(en_vocab).from_bytes(doc.to_bytes(exclude=["user_hooks"]))
+    assert_array_equal(restored.tensor, doc.tensor)
+    del doc.user_hooks["tensor"]
+    assert_array_equal(doc.tensor, stored[1:])
+
+
 def test_doc_api_has_vector():
     vocab = Vocab()
     vocab.reset_vectors(width=2)

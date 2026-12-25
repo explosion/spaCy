@@ -566,9 +566,10 @@ cdef class Span:
         RETURNS (ndarray[ndim=2, dtype='float32']): A 2D numpy or cupy array
             representing the span's semantics.
         """
-        if self.doc.tensor is None:
+        tensor = self.doc.tensor
+        if tensor is None:
             return None
-        return self.doc.tensor[self.start : self.end]
+        return tensor[self.start : self.end]
 
     @property
     def sentiment(self):
