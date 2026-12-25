@@ -3,6 +3,7 @@ import weakref
 
 import numpy
 import pytest
+import srsly
 from numpy.testing import assert_array_equal
 from thinc.api import NumpyOps, get_current_ops
 
@@ -512,9 +513,99 @@ def test_doc_api_tensor_hook_storage(en_vocab):
         retokenizer.merge(doc[:])
     assert_array_equal(doc.tensor, numpy.ones((1, 2), dtype="f"))
     restored = Doc(en_vocab).from_bytes(doc.to_bytes(exclude=["user_hooks"]))
-    assert_array_equal(restored.tensor, doc.tensor)
+    assert_array_equal(restored.tensor, stored[1:])
     del doc.user_hooks["tensor"]
     assert_array_equal(doc.tensor, stored[1:])
+
+
+@pytest.mark.issue(4439)
+@pytest.mark.parametrize(
+    "operation", ["copy", "pickle", "span", "concat", "dict", "bytes"]
+)
+def test_doc_api_tensor_hook_preserve_storage(operation):
+    vocab = Vocab()
+    doc = Doc(vocab, words=["green", "blue", "black"])
+    stored = numpy.arange(9, dtype="f").reshape(3, 3)
+    doc.tensor = stored
+    calls = []
+
+    def get_tensor(current_doc):
+        calls.append(current_doc)
+        return numpy.asarray(
+            [[token.i, len(token.text)] for token in current_doc], dtype="f"
+        )
+
+    doc.user_hooks["tensor"] = get_tensor
+    expected = stored
+    preserves_hook = operation in ("copy", "pickle", "span")
+    if operation == "copy":
+        result = doc.copy()
+    elif operation == "pickle":
+        result = srsly.pickle_loads(srsly.pickle_dumps(doc))
+    elif operation == "span":
+        result = doc[1:].as_doc()
+        expected = stored[1:]
+    elif operation == "concat":
+        result = Doc.from_docs([doc, doc])
+        expected = numpy.vstack([stored, stored])
+    elif operation == "dict":
+        result = Doc(vocab).from_dict(doc.to_dict(exclude=["user_hooks"]))
+    else:
+        result = Doc(vocab).from_bytes(doc.to_bytes(exclude=["user_hooks"]))
+    assert not calls
+    if preserves_hook:
+        assert "tensor" in result.user_hooks
+        expected_view = [[token.i, len(token.text)] for token in result]
+        assert_array_equal(result.tensor, expected_view)
+        # as_doc shares the original hook mapping. Remove only the result's hook.
+        result.user_hooks = {}
+    else:
+        assert "tensor" not in result.user_hooks
+    assert_array_equal(result.tensor, expected)
+    assert "tensor" in doc.user_hooks
+
+
+@pytest.mark.issue(4439)
+def test_doc_api_tensor_hook_vector_independence():
+    vocab = Vocab()
+    doc = Doc(vocab, words=["one", "two"])
+    control = Doc(vocab, words=["one", "two"])
+    other = Doc(vocab, words=["three", "four"])
+    stored = numpy.asarray([[1, 2, 3], [4, 5, 6]], dtype="f")
+    doc.tensor = stored
+    control.tensor = stored.copy()
+    other.tensor = numpy.asarray([[3, 2, 1], [6, 5, 4]], dtype="f")
+    calls = []
+
+    def get_tensor(current_doc):
+        calls.append(current_doc)
+        return numpy.ones((len(current_doc), 2), dtype="f")
+
+    doc.user_hooks["tensor"] = get_tensor
+    for item, baseline, target in [
+        (doc, control, other),
+        (doc[0], control[0], other[0]),
+        (doc[:], control[:], other[:]),
+    ]:
+        assert item.has_vector == baseline.has_vector
+        assert_array_equal(item.vector, baseline.vector)
+        assert item.vector_norm == pytest.approx(baseline.vector_norm)
+        with pytest.warns(UserWarning, match=r"\[W007\]"):
+            score = item.similarity(target)
+        with pytest.warns(UserWarning, match=r"\[W007\]"):
+            expected_score = baseline.similarity(target)
+        assert score == pytest.approx(expected_score)
+    empty = Doc(vocab, words=["one"])
+    empty.user_hooks["tensor"] = get_tensor
+    assert not empty.has_vector
+    assert not empty[0].has_vector
+    assert not empty[:].has_vector
+    assert not calls
+
+    # The existing vector hook can intentionally use the lazy tensor.
+    doc.user_hooks["vector"] = lambda current_doc: current_doc.tensor.mean(axis=0)
+    assert_array_equal(doc.vector, [1, 1])
+    assert calls == [doc]
 
 
 def test_doc_api_has_vector():

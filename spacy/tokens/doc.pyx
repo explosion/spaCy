@@ -662,14 +662,16 @@ cdef class Doc:
             return self.user_hooks["has_vector"](self)
         elif self.vocab.vectors.size:
             return any(token.has_vector for token in self)
-        elif self.tensor.size:
+        elif self._tensor.size:
             return True
         else:
             return False
 
     @property
     def tensor(self):
-        """Container for dense per-token representations."""
+        """Container for dense per-token representations. A user hook overrides
+        reads of this property, not the stored tensor used by the pipeline.
+        """
         if "tensor" in self.user_hooks:
             return self.user_hooks["tensor"](self)
         return self._tensor
@@ -703,8 +705,8 @@ cdef class Doc:
         elif self.vocab.vectors.size > 0:
             self._vector = sum(t.vector for t in self) / len(self)
             return self._vector
-        elif self.tensor.size > 0:
-            self._vector = self.tensor.mean(axis=0)
+        elif self._tensor.size > 0:
+            self._vector = self._tensor.mean(axis=0)
             return self._vector
         else:
             return xp.zeros((self.vocab.vectors_length,), dtype="float32")
@@ -1285,7 +1287,7 @@ cdef class Doc:
 
         if "tensor" not in exclude and any(len(doc) for doc in docs):
             ops = get_current_ops()
-            concat_doc.tensor = ops.xp.vstack([ops.asarray(doc.tensor) for doc in docs if len(doc)])
+            concat_doc._tensor = ops.xp.vstack([ops.asarray(doc._tensor) for doc in docs if len(doc)])
 
         return concat_doc
 
@@ -1305,7 +1307,7 @@ cdef class Doc:
         cdef Doc other = Doc(self.vocab)
         other._vector = copy.deepcopy(self._vector)
         other._vector_norm = copy.deepcopy(self._vector_norm)
-        other.tensor = copy.deepcopy(self.tensor)
+        other._tensor = copy.deepcopy(self._tensor)
         other.cats = copy.deepcopy(self.cats)
         other.user_data = copy.deepcopy(self.user_data)
         other.sentiment = self.sentiment
@@ -1409,7 +1411,7 @@ cdef class Doc:
             "array_head": lambda: array_head,
             "array_body": lambda: self.to_array(array_head),
             "sentiment": lambda: self.sentiment,
-            "tensor": lambda: self.tensor,
+            "tensor": lambda: self._tensor,
             "cats": lambda: self.cats,
             "spans": lambda: self.spans.to_bytes(),
             "strings": lambda: list(strings),
@@ -1447,7 +1449,7 @@ cdef class Doc:
         if "sentiment" not in exclude and "sentiment" in msg:
             self.sentiment = msg["sentiment"]
         if "tensor" not in exclude and "tensor" in msg:
-            self.tensor = msg["tensor"]
+            self._tensor = msg["tensor"]
         if "cats" not in exclude and "cats" in msg:
             self.cats = msg["cats"]
         if "strings" not in exclude and "strings" in msg:
@@ -1475,7 +1477,8 @@ cdef class Doc:
         return self
 
     def extend_tensor(self, tensor):
-        """Concatenate a new tensor onto the doc.tensor object.
+        """Concatenate a new tensor onto the stored tensor without invoking its
+        read hook.
 
         The doc.tensor attribute holds dense feature vectors
         computed by the models in the pipeline. Let's say a

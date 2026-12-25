@@ -1,3 +1,4 @@
+import numpy
 import pytest
 from numpy.testing import assert_array_equal
 from thinc.api import Config, get_current_ops
@@ -195,6 +196,52 @@ TRAIN_DATA = [
         {"tags": ["V", "J", "N"], "cats": {"preference": 0.0, "imperative": 1.0}},
     ),
 ]
+
+
+@pytest.mark.issue(4439)
+@pytest.mark.parametrize("hook_width", [96, 2])
+def test_tok2vec_listener_tensor_hook(hook_width):
+    nlp = util.load_model_from_config(Config().from_str(cfg_string), auto_fill=True)
+    tagger = nlp.get_pipe("tagger")
+    listener = tagger.model.get_ref("tok2vec")
+    examples = [Example.from_dict(nlp.make_doc(text), ann) for text, ann in TRAIN_DATA]
+    optimizer = nlp.initialize(lambda: examples)
+    for _ in range(5):
+        nlp.update(examples, sgd=optimizer)
+    text = TRAIN_DATA[0][0]
+    control = nlp(text)
+    hooked = nlp.make_doc(text)
+    calls = []
+
+    def get_tensor(current_doc):
+        calls.append(current_doc)
+        return numpy.full((len(current_doc), hook_width), 42, dtype="f")
+
+    hooked.user_hooks["tensor"] = get_tensor
+    nlp(hooked)
+    assert not calls
+    assert [token.tag for token in hooked] == [token.tag for token in control]
+    assert_array_equal(tagger.predict([hooked])[0], tagger.predict([control])[0])
+    assert_array_equal(listener.predict([hooked])[0], control.tensor)
+    assert not calls
+    assert_array_equal(hooked.tensor, numpy.full((len(hooked), hook_width), 42))
+    del hooked.user_hooks["tensor"]
+    assert_array_equal(hooked.tensor, control.tensor)
+
+
+@pytest.mark.issue(4439)
+def test_tok2vec_frozen_listener_tensor_hook():
+    doc = Doc(Vocab(), words=["one", "two"])
+    stored = numpy.arange(6, dtype="f").reshape(2, 3)
+    doc.tensor = stored
+    listener = Tok2VecListener("tok2vec", width=3)
+
+    def get_tensor(current_doc):
+        pytest.fail("The frozen listener must not invoke the tensor hook")
+
+    doc.user_hooks["tensor"] = get_tensor
+    outputs, _ = listener.begin_update([doc])
+    assert_array_equal(outputs[0], stored)
 
 
 @pytest.mark.parametrize("with_vectors", (False, True))

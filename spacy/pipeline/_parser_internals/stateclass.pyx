@@ -30,7 +30,7 @@ cdef class StateClass:
 
     @property
     def token_vector_length(self):
-        return self.doc.tensor.shape[1]
+        return self.doc._tensor.shape[1]
 
     @property
     def arcs(self):

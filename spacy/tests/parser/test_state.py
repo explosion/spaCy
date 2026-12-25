@@ -1,3 +1,4 @@
+import numpy
 import pytest
 
 from spacy.pipeline._parser_internals.stateclass import StateClass
@@ -77,3 +78,12 @@ def test_R(doc):
     state.add_arc(0, 2, 0)
     assert state.R(0, 1) == 2
     assert state.n_R(0) == 2
+
+
+@pytest.mark.issue(4439)
+def test_state_tensor_hook(doc):
+    doc.tensor = numpy.zeros((len(doc), 3), dtype="f")
+    doc.user_hooks["tensor"] = lambda current_doc: numpy.zeros(
+        (len(current_doc), 2), dtype="f"
+    )
+    assert StateClass(doc).token_vector_length == 3

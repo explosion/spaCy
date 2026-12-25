@@ -33,7 +33,8 @@ class Tok2Vec(TrainablePipe):
 
     In order to use the `Tok2Vec` predictions, subsequent components should use
     the `Tok2VecListener` layer as the tok2vec subnetwork of their model. This
-    layer will read data from the `doc.tensor` attribute during prediction.
+    layer will read the stored tensor during prediction, independently of any
+    custom `Doc.tensor` read hook.
     During training, the `Tok2Vec` component will save its prediction and backprop
     callback for each batch, so that the subsequent components can backpropagate
     to the shared weights. This implementation is used because it allows us to
@@ -130,7 +131,7 @@ class Tok2Vec(TrainablePipe):
         """
         for doc, tokvecs in zip(docs, tokvecses):
             assert tokvecs.shape[0] == len(doc)
-            doc.tensor = tokvecs
+            doc._tensor = tokvecs
 
     def update(
         self,
@@ -283,17 +284,16 @@ def forward(model: Tok2VecListener, inputs, is_train: bool):
         if model._batch_id is None:
             outputs = []
             for doc in inputs:
-                if doc.tensor.size == 0:
+                if doc._tensor.size == 0:
                     raise ValueError(Errors.E203.format(name="tok2vec"))
                 else:
-                    outputs.append(doc.tensor)
+                    outputs.append(doc._tensor)
             return outputs, _empty_backprop
         else:
             model.verify_inputs(inputs)
             return model._outputs, model._backprop
     else:
-        # This is pretty grim, but it's hard to do better :(.
-        # It's hard to avoid relying on the doc.tensor attribute, because the
+        # Read the stored tensor rather than the public read hook, because the
         # pipeline components can batch the data differently during prediction.
         # That doesn't happen in update, where the nlp object works on batches
         # of data.
@@ -302,13 +302,13 @@ def forward(model: Tok2VecListener, inputs, is_train: bool):
         outputs = []
         width = model.get_dim("nO")
         for doc in inputs:
-            if doc.tensor.size == 0:
+            if doc._tensor.size == 0:
                 # But we do need to do *something* if the tensor hasn't been set.
                 # The compromise is to at least return data of the right shape,
                 # so the output is valid.
                 outputs.append(model.ops.alloc2f(len(doc), width))
             else:
-                outputs.append(doc.tensor)
+                outputs.append(doc._tensor)
         return outputs, _empty_backprop
 
 

@@ -43,6 +43,7 @@ class Doc:
     user_token_hooks: Dict[str, Callable[..., Any]]
     user_span_hooks: Dict[str, Callable[..., Any]]
     tensor: np.ndarray[Any, np.dtype[np.float64]]
+    _tensor: np.ndarray[Any, np.dtype[np.float64]]
     user_data: Dict[str, Any]
     has_unknown_spaces: bool
     _context: Any
