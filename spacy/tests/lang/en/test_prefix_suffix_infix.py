@@ -135,3 +135,22 @@ def test_en_tokenizer_splits_em_dash_infix(en_tokenizer):
 def test_final_period(en_tokenizer, text, length):
     tokens = en_tokenizer(text)
     assert len(tokens) == length
+
+
+@pytest.mark.issue(6695)
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("about the P&L.", ["about", "the", "P&L", "."]),
+        ("AT&T.", ["AT&T", "."]),
+        ("É&É.", ["É&É", "."]),
+        ("(R&D.)", ["(", "R&D", ".", ")"]),
+        ('R&D."', ["R&D", ".", '"']),
+        ("AT&T Inc.", ["AT&T", "Inc."]),
+        ("D&AD", ["D&AD"]),
+        ("Smith&J. Brown", ["Smith&J.", "Brown"]),
+        ("J. & K.", ["J.", "&", "K."]),
+    ],
+)
+def test_en_tokenizer_splits_period_after_ampersand_abbr(en_tokenizer, text, expected):
+    assert [t.text for t in en_tokenizer(text)] == expected
