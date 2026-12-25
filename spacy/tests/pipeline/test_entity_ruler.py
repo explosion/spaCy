@@ -1,4 +1,5 @@
 import pytest
+import srsly
 from thinc.api import NumpyOps, get_current_ops
 
 from spacy import registry
@@ -208,6 +209,26 @@ def test_entity_ruler_init_patterns(nlp, patterns, entity_ruler_factory):
     ruler = nlp.add_pipe(entity_ruler_factory, name="entity_ruler")
     assert len(ruler.labels) == 0
     nlp.initialize()
+    assert len(ruler.labels) == 4
+    doc = nlp("hello world bye bye")
+    assert doc.ents[0].label_ == "HELLO"
+    assert doc.ents[1].label_ == "BYE"
+
+
+@pytest.mark.parametrize("entity_ruler_factory", ENTITY_RULERS)
+def test_entity_ruler_init_patterns_from_jsonl_reader(
+    nlp, patterns, entity_ruler_factory
+):
+    """Test that patterns can be read with srsly.read_jsonl.v1, which returns
+    a generator (#13944)."""
+    ruler = nlp.add_pipe(entity_ruler_factory, name="entity_ruler")
+    with make_tempdir() as tmp_dir:
+        path = tmp_dir / "patterns.jsonl"
+        srsly.write_jsonl(path, patterns)
+        nlp.config["initialize"]["components"]["entity_ruler"] = {
+            "patterns": {"@readers": "srsly.read_jsonl.v1", "path": str(path)}
+        }
+        nlp.initialize()
     assert len(ruler.labels) == 4
     doc = nlp("hello world bye bye")
     assert doc.ents[0].label_ == "HELLO"

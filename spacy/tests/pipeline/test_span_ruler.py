@@ -1,4 +1,5 @@
 import pytest
+import srsly
 from thinc.api import NumpyOps, get_current_ops
 
 import spacy
@@ -101,6 +102,24 @@ def test_span_ruler_init_patterns(patterns):
     ruler = nlp.add_pipe("span_ruler")
     assert len(ruler.labels) == 0
     nlp.initialize()
+    assert len(ruler.labels) == 4
+    doc = nlp("hello world bye bye")
+    assert doc.spans["ruler"][0].label_ == "HELLO"
+    assert doc.spans["ruler"][1].label_ == "BYE"
+
+
+def test_span_ruler_init_patterns_from_jsonl_reader(patterns):
+    """Test that patterns can be read with srsly.read_jsonl.v1, which returns
+    a generator (#13944)."""
+    nlp = spacy.blank("xx")
+    ruler = nlp.add_pipe("span_ruler")
+    with make_tempdir() as tmp_dir:
+        path = tmp_dir / "patterns.jsonl"
+        srsly.write_jsonl(path, patterns)
+        nlp.config["initialize"]["components"]["span_ruler"] = {
+            "patterns": {"@readers": "srsly.read_jsonl.v1", "path": str(path)}
+        }
+        nlp.initialize()
     assert len(ruler.labels) == 4
     doc = nlp("hello world bye bye")
     assert doc.spans["ruler"][0].label_ == "HELLO"
