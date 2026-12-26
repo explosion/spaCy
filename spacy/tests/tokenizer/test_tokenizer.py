@@ -3,6 +3,7 @@ import re
 import numpy
 import pytest
 
+from spacy.lang.char_classes import LIST_UNITS
 from spacy.lang.de import German
 from spacy.lang.en import English
 from spacy.symbols import ORTH
@@ -555,3 +556,28 @@ def test_tokenizer_initial_special_case_explain(en_vocab):
     tokens = [t.text for t in tokenizer("id")]
     explain_tokens = [t[1] for t in tokenizer.explain("id")]
     assert tokens == explain_tokens
+
+
+def test_char_classes_list_units_cyrillic_and_arabic():
+    assert "тб" in LIST_UNITS
+    assert "тбكم" not in LIST_UNITS
+    assert LIST_UNITS.count("كم") == 1
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("10тб", ["10", "тб"]),
+        ("10тбكم", ["10тбكم"]),
+        ("10ТБ", ["10", "ТБ"]),
+        ("10Тб", ["10", "Тб"]),
+        ("10كم", ["10", "كم"]),
+        ("10كم²", ["10", "كم²"]),
+        ("10كم³", ["10", "كم³"]),
+    ],
+)
+def test_tokenizer_shared_units_cyrillic_and_arabic(tokenizer, text, expected):
+    doc = tokenizer(text)
+    assert [t.text for t in doc] == expected
+    assert doc.text == text
+    assert all(text[t.idx : t.idx + len(t.text)] == t.text for t in doc)
