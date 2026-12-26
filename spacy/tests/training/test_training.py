@@ -14,9 +14,11 @@ from spacy.training import (
     Example,
     biluo_tags_to_offsets,
     biluo_tags_to_spans,
+    biluo_to_iob,
     docs_to_json,
     iob_to_biluo,
     offsets_to_biluo_tags,
+    tags_to_entities,
 )
 from spacy.training.align import get_alignments
 from spacy.training.alignment_array import AlignmentArray
@@ -727,6 +729,63 @@ def test_iob_to_biluo():
     assert good_biluo == converted_biluo
     with pytest.raises(ValueError):
         iob_to_biluo(bad_iob)
+
+
+def test_biluo_to_iob():
+    biluo = [
+        None,
+        "O",
+        "-",
+        "B-LOC",
+        "I-LOC",
+        "L-LOC",
+        "U-PERSON",
+        "B-EU-LAW",
+        "I-EU-LAW",
+        "L-EU-LAW",
+        "U-EMAIL-ADDR",
+        "B-EMAIL-ADDR",
+        "I-TOOL-NAME",
+        "L-U-TURN",
+        "U-L-TYPE",
+    ]
+    expected_iob = [
+        None,
+        "O",
+        "-",
+        "B-LOC",
+        "I-LOC",
+        "I-LOC",
+        "B-PERSON",
+        "B-EU-LAW",
+        "I-EU-LAW",
+        "I-EU-LAW",
+        "B-EMAIL-ADDR",
+        "B-EMAIL-ADDR",
+        "I-TOOL-NAME",
+        "I-U-TURN",
+        "B-L-TYPE",
+    ]
+    assert biluo_to_iob(biluo) == expected_iob
+    # Round-trip on non-None/non-missing tags containing "U-" or "L-" inside labels
+    clean_biluo = [
+        "O",
+        "B-EU-LAW",
+        "L-EU-LAW",
+        "U-EMAIL-ADDR",
+        "B-U-TURN",
+        "I-U-TURN",
+        "L-U-TURN",
+        "U-L-TYPE",
+    ]
+    assert iob_to_biluo(biluo_to_iob(clean_biluo)) == clean_biluo
+
+
+@pytest.mark.parametrize("bad_tag", ["I-PER", "L-PER"])
+def test_tags_to_entities_iterator_error_prefix(bad_tag):
+    with pytest.raises(ValueError) as exc_info:
+        tags_to_entities(iter(["O", bad_tag, "O"]))
+    assert f"['O', '{bad_tag}']" in str(exc_info.value)
 
 
 def test_roundtrip_docs_to_docbin(doc):
