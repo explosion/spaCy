@@ -988,6 +988,8 @@ class Errors(metaclass=ErrorsWithCodes):
     E1057 = ("The `TextCatReduce` architecture must be used with at least one "
              "reduction. Please enable one of `use_reduce_first`, "
              "`use_reduce_last`, `use_reduce_max` or `use_reduce_mean`.")
+    E1058 = ("Unable to merge non-empty Doc objects with and without stored "
+             "token tensor features. Use `exclude=['tensor']` to omit tensor data.")
 
 
 # Deprecated model shortcuts, only used in errors and warnings

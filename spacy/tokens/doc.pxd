@@ -41,7 +41,7 @@ cdef class Doc:
     cdef public object _vector
     cdef public object _vector_norm
 
-    cdef public object tensor
+    cdef public object _tensor
     cdef public object cats
     cdef public object user_data
     cdef readonly object spans

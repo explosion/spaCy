@@ -1,3 +1,4 @@
+import numpy
 import pytest
 
 from spacy.pipeline._parser_internals.stateclass import StateClass
@@ -77,3 +78,41 @@ def test_R(doc):
     state.add_arc(0, 2, 0)
     assert state.R(0, 1) == 2
     assert state.n_R(0) == 2
+
+
+@pytest.mark.issue(4439)
+def test_state_tensor_hook(doc):
+    doc.tensor = numpy.zeros((len(doc), 3), dtype="f")
+    doc.user_hooks["tensor"] = lambda current_doc: numpy.zeros(
+        (len(current_doc), 2), dtype="f"
+    )
+    assert StateClass(doc).token_vector_length == 3
+
+
+@pytest.mark.issue(4439)
+@pytest.mark.parametrize("deleted", [False, True])
+def test_state_missing_tensor(doc, deleted):
+    if deleted:
+        doc.tensor = numpy.zeros((len(doc), 3), dtype="f")
+        del doc.tensor
+
+    def get_tensor(current_doc):
+        pytest.fail("StateClass must not invoke the tensor hook")
+
+    doc.user_hooks["tensor"] = get_tensor
+    assert StateClass(doc).token_vector_length == 0
+
+
+@pytest.mark.issue(4439)
+@pytest.mark.parametrize("width", [0, 3])
+def test_state_empty_doc_tensor_width(vocab, width):
+    doc = Doc(vocab)
+    doc.tensor = numpy.zeros((len(doc), width), dtype="f")
+    assert StateClass(doc).token_vector_length == width
+
+
+@pytest.mark.issue(4439)
+def test_state_malformed_tensor_width(doc):
+    doc.tensor = numpy.ones((len(doc),), dtype="f")
+    with pytest.raises(IndexError):
+        StateClass(doc).token_vector_length

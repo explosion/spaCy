@@ -971,3 +971,18 @@ def test_textcat_legacy_scorers(component_name, scorer):
     # score the model (it's not actually trained but that doesn't matter)
     scores = nlp.evaluate(train_examples)
     assert 0 <= scores["cats_score"] <= 1
+
+
+@pytest.mark.issue(4439)
+def test_textcat_empty_doc_tensor_hook():
+    nlp = English()
+    textcat = nlp.add_pipe("textcat")
+    textcat.add_label("A")
+    textcat.add_label("B")
+    doc = nlp.make_doc("")
+
+    def get_tensor(current_doc):
+        pytest.fail("TextCategorizer must not read the tensor of an empty doc")
+
+    doc.user_hooks["tensor"] = get_tensor
+    assert_almost_equal(textcat.predict([doc]), [[0.0, 0.0]])

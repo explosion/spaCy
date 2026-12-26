@@ -270,7 +270,7 @@ cdef class Doc:
         self.user_hooks = {}
         self.user_token_hooks = {}
         self.user_span_hooks = {}
-        self.tensor = numpy.zeros((0,), dtype="float32")
+        self._tensor = numpy.zeros((0,), dtype="float32")
         self.user_data = {} if user_data is None else user_data
         self._vector = None
         self.noun_chunks_iterator = self.vocab.get_noun_chunks
@@ -662,10 +662,29 @@ cdef class Doc:
             return self.user_hooks["has_vector"](self)
         elif self.vocab.vectors.size:
             return any(token.has_vector for token in self)
-        elif self.tensor.size:
+        elif self._tensor is not None and self._tensor.size:
             return True
         else:
             return False
+
+    @property
+    def tensor(self):
+        """Container for dense per-token representations. A user hook overrides
+        reads of this property, not the stored tensor used by the pipeline.
+        The hook should return a two-dimensional numpy or cupy array with one
+        row per token. Deleting the attribute clears the stored tensor (None).
+        """
+        if "tensor" in self.user_hooks:
+            return self.user_hooks["tensor"](self)
+        return self._tensor
+
+    @tensor.setter
+    def tensor(self, value):
+        self._tensor = value
+
+    @tensor.deleter
+    def tensor(self):
+        self._tensor = None
 
     @property
     def vector(self):
@@ -688,8 +707,8 @@ cdef class Doc:
         elif self.vocab.vectors.size > 0:
             self._vector = sum(t.vector for t in self) / len(self)
             return self._vector
-        elif self.tensor.size > 0:
-            self._vector = self.tensor.mean(axis=0)
+        elif self._tensor is not None and self._tensor.size > 0:
+            self._vector = self._tensor.mean(axis=0)
             return self._vector
         else:
             return xp.zeros((self.vocab.vectors_length,), dtype="float32")
@@ -1161,6 +1180,12 @@ cdef class Doc:
         """Concatenate multiple Doc objects to form a new one. Raises an error
         if the `Doc` objects do not all share the same `Vocab`.
 
+        Non-empty docs must either all have stored token tensor features or all
+        lack them. Use exclude=["tensor"] when merging docs with and without
+        features. If all lack features, the result has an empty tensor, or
+        None if any non-empty input's tensor was deleted. Docs with no tokens
+        do not participate in tensor concatenation.
+
         docs (list): A list of Doc objects.
         ensure_whitespace (bool): Insert a space between two adjacent docs
             whenever the first doc does not end in whitespace.
@@ -1270,7 +1295,17 @@ cdef class Doc:
 
         if "tensor" not in exclude and any(len(doc) for doc in docs):
             ops = get_current_ops()
-            concat_doc.tensor = ops.xp.vstack([ops.asarray(doc.tensor) for doc in docs if len(doc)])
+            tensors = [
+                ops.asarray(doc._tensor) if doc._tensor is not None else None
+                for doc in docs if len(doc)
+            ]
+            has_features = [tensor is not None and tensor.size > 0 for tensor in tensors]
+            if any(has_features) and not all(has_features):
+                raise ValueError(Errors.E1058)
+            if any(tensor is None for tensor in tensors):
+                concat_doc._tensor = None
+            elif all(has_features) or all(tensor.ndim == 2 for tensor in tensors):
+                concat_doc._tensor = ops.xp.vstack(tensors)
 
         return concat_doc
 
@@ -1290,7 +1325,7 @@ cdef class Doc:
         cdef Doc other = Doc(self.vocab)
         other._vector = copy.deepcopy(self._vector)
         other._vector_norm = copy.deepcopy(self._vector_norm)
-        other.tensor = copy.deepcopy(self.tensor)
+        other._tensor = copy.deepcopy(self._tensor)
         other.cats = copy.deepcopy(self.cats)
         other.user_data = copy.deepcopy(self.user_data)
         other.sentiment = self.sentiment
@@ -1394,7 +1429,7 @@ cdef class Doc:
             "array_head": lambda: array_head,
             "array_body": lambda: self.to_array(array_head),
             "sentiment": lambda: self.sentiment,
-            "tensor": lambda: self.tensor,
+            "tensor": lambda: self._tensor,
             "cats": lambda: self.cats,
             "spans": lambda: self.spans.to_bytes(),
             "strings": lambda: list(strings),
@@ -1432,7 +1467,7 @@ cdef class Doc:
         if "sentiment" not in exclude and "sentiment" in msg:
             self.sentiment = msg["sentiment"]
         if "tensor" not in exclude and "tensor" in msg:
-            self.tensor = msg["tensor"]
+            self._tensor = msg["tensor"]
         if "cats" not in exclude and "cats" in msg:
             self.cats = msg["cats"]
         if "strings" not in exclude and "strings" in msg:
@@ -1460,7 +1495,8 @@ cdef class Doc:
         return self
 
     def extend_tensor(self, tensor):
-        """Concatenate a new tensor onto the doc.tensor object.
+        """Concatenate a new tensor onto the stored tensor without invoking its
+        read hook.
 
         The doc.tensor attribute holds dense feature vectors
         computed by the models in the pipeline. Let's say a
@@ -1469,12 +1505,15 @@ cdef class Doc:
         calling doc.extend_tensor with an array of shape (30, 64),
         doc.tensor == (30, 192).
         """
-        xp = get_array_module(self.tensor)
-        if self.tensor.size == 0:
-            self.tensor.resize(tensor.shape, refcheck=False)
-            copy_array(self.tensor, tensor)
+        if self._tensor is None:
+            self._tensor = tensor.copy()
+            return
+        xp = get_array_module(self._tensor)
+        if self._tensor.size == 0:
+            self._tensor.resize(tensor.shape, refcheck=False)
+            copy_array(self._tensor, tensor)
         else:
-            self.tensor = xp.hstack((self.tensor, tensor))
+            self._tensor = xp.hstack((self._tensor, tensor))
 
     def retokenize(self):
         """Context manager to handle retokenization of the Doc.

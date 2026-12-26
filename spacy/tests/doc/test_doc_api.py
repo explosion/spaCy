@@ -3,6 +3,7 @@ import weakref
 
 import numpy
 import pytest
+import srsly
 from numpy.testing import assert_array_equal
 from thinc.api import NumpyOps, get_current_ops
 
@@ -472,6 +473,210 @@ def test_doc_api_right_edge(en_vocab):
     assert doc[6].right_edge.text == ","
 
 
+@pytest.mark.issue(4439)
+def test_doc_api_tensor_hook(en_vocab):
+    doc = Doc(en_vocab, words=["one", "two"])
+    stored = numpy.zeros((2, 3), dtype="f")
+    computed = numpy.arange(6, dtype="f").reshape(2, 3)
+    calls = []
+
+    def get_tensor(current_doc):
+        calls.append(current_doc)
+        return computed
+
+    doc.user_hooks["tensor"] = get_tensor
+    doc.tensor = stored
+    assert not calls
+    assert doc.tensor is computed
+    assert_array_equal(doc[1].tensor, computed[1])
+    assert_array_equal(doc[:1].tensor, computed[:1])
+    assert calls == [doc, doc, doc]
+    del doc.user_hooks["tensor"]
+    assert doc.tensor is stored
+    del doc.tensor
+    assert doc.tensor is None
+    assert doc[0].tensor is None
+    assert doc[:].tensor is None
+
+
+@pytest.mark.issue(4439)
+def test_doc_api_tensor_hook_storage(en_vocab):
+    doc = Doc(en_vocab, words=["one", "two"])
+    stored = numpy.arange(6, dtype="f").reshape(2, 3)
+
+    def get_tensor(current_doc):
+        return numpy.ones((len(current_doc), 2), dtype="f")
+
+    doc.user_hooks["tensor"] = get_tensor
+    doc.extend_tensor(stored)
+    with doc.retokenize() as retokenizer:
+        retokenizer.merge(doc[:])
+    assert_array_equal(doc.tensor, numpy.ones((1, 2), dtype="f"))
+    restored = Doc(en_vocab).from_bytes(doc.to_bytes(exclude=["user_hooks"]))
+    assert_array_equal(restored.tensor, stored[1:])
+    del doc.user_hooks["tensor"]
+    assert_array_equal(doc.tensor, stored[1:])
+
+
+@pytest.mark.issue(4439)
+@pytest.mark.parametrize(
+    "operation", ["copy", "pickle", "span", "concat", "dict", "bytes"]
+)
+def test_doc_api_tensor_hook_preserve_storage(operation):
+    vocab = Vocab()
+    doc = Doc(vocab, words=["green", "blue", "black"])
+    stored = numpy.arange(9, dtype="f").reshape(3, 3)
+    doc.tensor = stored
+    calls = []
+
+    def get_tensor(current_doc):
+        calls.append(current_doc)
+        return numpy.asarray(
+            [[token.i, len(token.text)] for token in current_doc], dtype="f"
+        )
+
+    doc.user_hooks["tensor"] = get_tensor
+    expected = stored
+    preserves_hook = operation in ("copy", "pickle", "span")
+    if operation == "copy":
+        result = doc.copy()
+    elif operation == "pickle":
+        result = srsly.pickle_loads(srsly.pickle_dumps(doc))
+    elif operation == "span":
+        result = doc[1:].as_doc()
+        expected = stored[1:]
+    elif operation == "concat":
+        result = Doc.from_docs([doc, doc])
+        expected = numpy.vstack([stored, stored])
+    elif operation == "dict":
+        result = Doc(vocab).from_dict(doc.to_dict(exclude=["user_hooks"]))
+    else:
+        result = Doc(vocab).from_bytes(doc.to_bytes(exclude=["user_hooks"]))
+    assert not calls
+    if preserves_hook:
+        assert "tensor" in result.user_hooks
+        expected_view = [[token.i, len(token.text)] for token in result]
+        assert_array_equal(result.tensor, expected_view)
+        # as_doc shares the original hook mapping. Remove only the result's hook.
+        result.user_hooks = {}
+    else:
+        assert "tensor" not in result.user_hooks
+    assert_array_equal(result.tensor, expected)
+    assert "tensor" in doc.user_hooks
+
+
+@pytest.mark.issue(4439)
+def test_doc_api_tensor_hook_vector_independence():
+    vocab = Vocab()
+    doc = Doc(vocab, words=["one", "two"])
+    control = Doc(vocab, words=["one", "two"])
+    other = Doc(vocab, words=["three", "four"])
+    stored = numpy.asarray([[1, 2, 3], [4, 5, 6]], dtype="f")
+    doc.tensor = stored
+    control.tensor = stored.copy()
+    other.tensor = numpy.asarray([[3, 2, 1], [6, 5, 4]], dtype="f")
+    calls = []
+
+    def get_tensor(current_doc):
+        calls.append(current_doc)
+        return numpy.ones((len(current_doc), 2), dtype="f")
+
+    doc.user_hooks["tensor"] = get_tensor
+    for item, baseline, target in [
+        (doc, control, other),
+        (doc[0], control[0], other[0]),
+        (doc[:], control[:], other[:]),
+    ]:
+        assert item.has_vector == baseline.has_vector
+        assert_array_equal(item.vector, baseline.vector)
+        assert item.vector_norm == pytest.approx(baseline.vector_norm)
+        with pytest.warns(UserWarning, match=r"\[W007\]"):
+            score = item.similarity(target)
+        with pytest.warns(UserWarning, match=r"\[W007\]"):
+            expected_score = baseline.similarity(target)
+        assert score == pytest.approx(expected_score)
+    empty = Doc(vocab, words=["one"])
+    empty.user_hooks["tensor"] = get_tensor
+    assert not empty.has_vector
+    assert not empty[0].has_vector
+    assert not empty[:].has_vector
+    assert not calls
+
+    # The existing vector hook can intentionally use the lazy tensor.
+    doc.user_hooks["vector"] = lambda current_doc: current_doc.tensor.mean(axis=0)
+    assert_array_equal(doc.vector, [1, 1])
+    assert calls == [doc]
+
+
+@pytest.mark.issue(4439)
+@pytest.mark.parametrize("hooked", [False, True])
+@pytest.mark.parametrize("item", ["doc", "token", "span"])
+def test_doc_api_deleted_tensor_vector_fallback(hooked, item):
+    vocab = Vocab()
+    doc = Doc(vocab, words=["one", "two"])
+    control = Doc(vocab, words=["one", "two"])
+    doc.tensor = numpy.ones((len(doc), 3), dtype="f")
+    computed = numpy.ones((len(doc), 2), dtype="f")
+    calls = []
+
+    def get_tensor(current_doc):
+        calls.append(current_doc)
+        return computed
+
+    if hooked:
+        doc.user_hooks["tensor"] = get_tensor
+    del doc.tensor
+    assert doc.tensor is (computed if hooked else None)
+    calls.clear()
+    if item == "token":
+        actual, baseline = doc[0], control[0]
+    elif item == "span":
+        actual, baseline = doc[:], control[:]
+    else:
+        actual, baseline = doc, control
+    assert not actual.has_vector
+    assert not baseline.has_vector
+    assert_array_equal(actual.vector, baseline.vector)
+    assert actual.vector_norm == baseline.vector_norm
+    assert not calls
+
+
+@pytest.mark.issue(4439)
+def test_doc_api_deleted_tensor_as_doc():
+    doc = Doc(Vocab(), words=["one", "two"])
+    doc.tensor = numpy.ones((len(doc), 3), dtype="f")
+    del doc.tensor
+
+    def get_tensor(current_doc):
+        pytest.fail("Span.as_doc must not invoke the tensor hook")
+
+    doc.user_hooks["tensor"] = get_tensor
+    result = doc[1:].as_doc()
+    assert "tensor" in result.user_hooks
+    result.user_hooks = {}
+    assert result.tensor is None
+    assert "tensor" in doc.user_hooks
+
+
+@pytest.mark.issue(4439)
+def test_doc_api_deleted_tensor_extend():
+    doc = Doc(Vocab(), words=["one", "two"])
+    doc.tensor = numpy.ones((len(doc), 3), dtype="f")
+    del doc.tensor
+    stored = numpy.arange(6, dtype="f").reshape(2, 3)
+
+    def get_tensor(current_doc):
+        pytest.fail("extend_tensor must not invoke the tensor hook")
+
+    doc.user_hooks["tensor"] = get_tensor
+    doc.extend_tensor(stored)
+    del doc.user_hooks["tensor"]
+    assert_array_equal(doc.tensor, stored)
+    assert doc.tensor is not stored
+    doc.extend_tensor(stored)
+    assert_array_equal(doc.tensor, numpy.hstack((stored, stored)))
+
+
 def test_doc_api_has_vector():
     vocab = Vocab()
     vocab.reset_vectors(width=2)
@@ -696,6 +901,99 @@ def test_doc_api_from_docs(en_tokenizer, de_tokenizer):
     # can exclude tensor
     m_doc = Doc.from_docs(en_docs, exclude=["tensor"])
     assert m_doc.tensor.shape == (0,)
+
+
+@pytest.mark.issue(4439)
+@pytest.mark.parametrize(
+    "missing", ["default", "deleted", "mixed_deleted", "zero_width", "mixed_zero_width"]
+)
+def test_doc_api_from_docs_missing_tensor(missing):
+    vocab = Vocab()
+    first = Doc(vocab, words=["one", "two"])
+    second = Doc(vocab, words=["three", "four", "five"])
+    if missing == "deleted":
+        del first.tensor
+        del second.tensor
+    elif missing == "mixed_deleted":
+        del first.tensor
+    elif missing == "zero_width":
+        first.tensor = numpy.zeros((len(first), 0), dtype="f")
+        second.tensor = numpy.zeros((len(second), 0), dtype="f")
+    elif missing == "mixed_zero_width":
+        second.tensor = numpy.zeros((len(second), 0), dtype="f")
+
+    def get_tensor(current_doc):
+        pytest.fail("Doc.from_docs must not invoke the tensor hook")
+
+    first.user_hooks["tensor"] = get_tensor
+    second.user_hooks["tensor"] = get_tensor
+    result = Doc.from_docs([first, second])
+    assert [token.text for token in result] == ["one", "two", "three", "four", "five"]
+    if missing in ("deleted", "mixed_deleted"):
+        assert result.tensor is None
+        assert result[0].tensor is None
+        assert result[:].tensor is None
+    elif missing == "zero_width":
+        assert result.tensor.shape == (len(result), 0)
+    else:
+        assert result.tensor.shape == (0,)
+    assert not result.has_vector
+    assert not any(token.has_vector for token in result)
+    assert_array_equal(result.vector, numpy.zeros((0,), dtype="f"))
+
+
+@pytest.mark.issue(4439)
+@pytest.mark.parametrize("missing", ["default", "deleted", "zero_width"])
+@pytest.mark.parametrize("width", [1, 3])
+def test_doc_api_from_docs_incomplete_tensor(missing, width):
+    vocab = Vocab()
+    first = Doc(vocab, words=["one", "two"])
+    second = Doc(vocab, words=["three", "four", "five"])
+    if missing == "deleted":
+        del first.tensor
+    elif missing == "zero_width":
+        first.tensor = numpy.zeros((len(first), 0), dtype="f")
+    second.tensor = numpy.ones((len(second), width), dtype="f")
+
+    def get_tensor(current_doc):
+        pytest.fail("Doc.from_docs must not invoke the tensor hook")
+
+    first.user_hooks["tensor"] = get_tensor
+    second.user_hooks["tensor"] = get_tensor
+    for docs in ([first, second], [second, first]):
+        with pytest.raises(ValueError, match=r"\[E1058\].*exclude=\['tensor'\]"):
+            Doc.from_docs(docs)
+        result = Doc.from_docs(docs, exclude=["tensor"])
+        assert [token.text for token in result] == [
+            token.text for doc in docs for token in doc
+        ]
+        assert result.tensor.shape == (0,)
+
+
+@pytest.mark.issue(4439)
+def test_doc_api_from_docs_empty_doc_tensors():
+    vocab = Vocab()
+    first = Doc(vocab, words=["one", "two"])
+    second = Doc(vocab, words=["three"])
+    first.tensor = numpy.arange(4, dtype="f").reshape(2, 2)
+    second.tensor = numpy.full((1, 2), 4, dtype="f")
+    deleted = Doc(vocab)
+    del deleted.tensor
+    default = Doc(vocab)
+    empty = Doc(vocab)
+    empty.tensor = numpy.zeros((0, 7), dtype="f")
+
+    def get_tensor(current_doc):
+        pytest.fail("Doc.from_docs must not invoke the tensor hook")
+
+    for doc in (first, second, deleted, default, empty):
+        doc.user_hooks["tensor"] = get_tensor
+    result = Doc.from_docs([deleted, first, empty, default, second])
+    assert_array_equal(result.tensor, [[0, 1], [2, 3], [4, 4]])
+    assert result.tensor.shape == (len(result), 2)
+    result = Doc.from_docs([deleted, default, empty])
+    assert not len(result)
+    assert result.tensor.shape == (0,)
 
 
 def test_doc_api_from_docs_ents(en_tokenizer):
