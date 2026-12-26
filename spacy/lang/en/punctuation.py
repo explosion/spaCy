@@ -7,6 +7,12 @@ from ..char_classes import (
     LIST_ELLIPSES,
     LIST_ICONS,
 )
+from ..punctuation import TOKENIZER_SUFFIXES as BASE_TOKENIZER_SUFFIXES
+
+_suffixes = BASE_TOKENIZER_SUFFIXES + [
+    # Split the final period off abbreviations like "AT&T." and "P&L."
+    r"(?<=[{au}]&[{au}])\.".format(au=ALPHA_UPPER),
+]
 
 _infixes = (
     LIST_ELLIPSES
@@ -23,4 +29,5 @@ _infixes = (
 )
 
 
+TOKENIZER_SUFFIXES = _suffixes
 TOKENIZER_INFIXES = _infixes
