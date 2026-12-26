@@ -118,7 +118,7 @@ cdef class SpanGroup:
         DOCS: https://spacy.io/api/spangroup#delitem
         """
         i = self._normalize_index(i)
-        self.c.erase(self.c.begin() + i - 1)
+        self.c.erase(self.c.begin() + i)
 
     def __setitem__(self, int i, Span span):
         """Set a span in the span group.
