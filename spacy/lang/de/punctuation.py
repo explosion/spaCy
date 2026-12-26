@@ -36,7 +36,26 @@ _suffixes = (
 _quotes = CONCAT_QUOTES.replace("'", "")
 
 _gender_endings = "|".join(
-    ["innen", "in", "en", "er", "em", "es", "n", "r", "e", "m", "s"]
+    [
+        "innen",
+        "in",
+        "en",
+        "er",
+        "em",
+        "es",
+        "n",
+        "r",
+        "e",
+        "m",
+        "s",
+        # Capitalised noun endings, but not e.g. "Er", so that "Antwort:Er" splits
+        "Innen",
+        "In",
+        # "Sinti:zze", "Sinti:ze", "Rom:nja"
+        "zze",
+        "ze",
+        "nja",
+    ]
 )
 
 _infixes = (
@@ -47,7 +66,7 @@ _infixes = (
         r"(?<=[{a}])[,!?](?=[{a}])".format(a=ALPHA),
         r"(?<=[{a}])[<>=](?=[{a}])".format(a=ALPHA),
         # Split a colon between letters, except in gender-inclusive forms
-        # like "Kund:innen", "Ärzt:in", "eine:n" or "jede:r"
+        # like "Kund:innen", "Ärzt:in", "eine:n", "jede:r" or "Kund:Innen"
         r"(?<=[{a}]):(?!(?:{g})\b)(?=[{a}])".format(a=ALPHA, g=_gender_endings),
         r"(?<=[{a}]),(?=[{a}])".format(a=ALPHA),
         r"(?<=[0-9{a}])\/(?=[0-9{a}])".format(a=ALPHA),
