@@ -171,16 +171,14 @@ def test_span_group_concat(doc, other_doc):
         span_group_1._concat(span_group_2)
 
 
-def test_span_doc_delitem(doc):
+@pytest.mark.issue(13638)
+@pytest.mark.parametrize("index", [0, 5, -1])
+def test_span_doc_delitem(doc, index):
     span_group = doc.spans["SPANS"]
-    length = len(span_group)
-    index = 5
-    span = span_group[index]
-    next_span = span_group[index + 1]
+    expected = list(span_group)
+    del expected[index]
     del span_group[index]
-    assert len(span_group) == length - 1
-    assert span_group[index] != span
-    assert span_group[index] == next_span
+    assert list(span_group) == expected
 
     with pytest.raises(IndexError):
         del span_group[-100]
