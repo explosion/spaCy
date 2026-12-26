@@ -903,6 +903,99 @@ def test_doc_api_from_docs(en_tokenizer, de_tokenizer):
     assert m_doc.tensor.shape == (0,)
 
 
+@pytest.mark.issue(4439)
+@pytest.mark.parametrize(
+    "missing", ["default", "deleted", "mixed_deleted", "zero_width", "mixed_zero_width"]
+)
+def test_doc_api_from_docs_missing_tensor(missing):
+    vocab = Vocab()
+    first = Doc(vocab, words=["one", "two"])
+    second = Doc(vocab, words=["three", "four", "five"])
+    if missing == "deleted":
+        del first.tensor
+        del second.tensor
+    elif missing == "mixed_deleted":
+        del first.tensor
+    elif missing == "zero_width":
+        first.tensor = numpy.zeros((len(first), 0), dtype="f")
+        second.tensor = numpy.zeros((len(second), 0), dtype="f")
+    elif missing == "mixed_zero_width":
+        second.tensor = numpy.zeros((len(second), 0), dtype="f")
+
+    def get_tensor(current_doc):
+        pytest.fail("Doc.from_docs must not invoke the tensor hook")
+
+    first.user_hooks["tensor"] = get_tensor
+    second.user_hooks["tensor"] = get_tensor
+    result = Doc.from_docs([first, second])
+    assert [token.text for token in result] == ["one", "two", "three", "four", "five"]
+    if missing in ("deleted", "mixed_deleted"):
+        assert result.tensor is None
+        assert result[0].tensor is None
+        assert result[:].tensor is None
+    elif missing == "zero_width":
+        assert result.tensor.shape == (len(result), 0)
+    else:
+        assert result.tensor.shape == (0,)
+    assert not result.has_vector
+    assert not any(token.has_vector for token in result)
+    assert_array_equal(result.vector, numpy.zeros((0,), dtype="f"))
+
+
+@pytest.mark.issue(4439)
+@pytest.mark.parametrize("missing", ["default", "deleted", "zero_width"])
+@pytest.mark.parametrize("width", [1, 3])
+def test_doc_api_from_docs_incomplete_tensor(missing, width):
+    vocab = Vocab()
+    first = Doc(vocab, words=["one", "two"])
+    second = Doc(vocab, words=["three", "four", "five"])
+    if missing == "deleted":
+        del first.tensor
+    elif missing == "zero_width":
+        first.tensor = numpy.zeros((len(first), 0), dtype="f")
+    second.tensor = numpy.ones((len(second), width), dtype="f")
+
+    def get_tensor(current_doc):
+        pytest.fail("Doc.from_docs must not invoke the tensor hook")
+
+    first.user_hooks["tensor"] = get_tensor
+    second.user_hooks["tensor"] = get_tensor
+    for docs in ([first, second], [second, first]):
+        with pytest.raises(ValueError, match=r"\[E1058\].*exclude=\['tensor'\]"):
+            Doc.from_docs(docs)
+        result = Doc.from_docs(docs, exclude=["tensor"])
+        assert [token.text for token in result] == [
+            token.text for doc in docs for token in doc
+        ]
+        assert result.tensor.shape == (0,)
+
+
+@pytest.mark.issue(4439)
+def test_doc_api_from_docs_empty_doc_tensors():
+    vocab = Vocab()
+    first = Doc(vocab, words=["one", "two"])
+    second = Doc(vocab, words=["three"])
+    first.tensor = numpy.arange(4, dtype="f").reshape(2, 2)
+    second.tensor = numpy.full((1, 2), 4, dtype="f")
+    deleted = Doc(vocab)
+    del deleted.tensor
+    default = Doc(vocab)
+    empty = Doc(vocab)
+    empty.tensor = numpy.zeros((0, 7), dtype="f")
+
+    def get_tensor(current_doc):
+        pytest.fail("Doc.from_docs must not invoke the tensor hook")
+
+    for doc in (first, second, deleted, default, empty):
+        doc.user_hooks["tensor"] = get_tensor
+    result = Doc.from_docs([deleted, first, empty, default, second])
+    assert_array_equal(result.tensor, [[0, 1], [2, 3], [4, 4]])
+    assert result.tensor.shape == (len(result), 2)
+    result = Doc.from_docs([deleted, default, empty])
+    assert not len(result)
+    assert result.tensor.shape == (0,)
+
+
 def test_doc_api_from_docs_ents(en_tokenizer):
     texts = ["Merging the docs is fun.", "They don't think alike."]
     docs = [en_tokenizer(t) for t in texts]

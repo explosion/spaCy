@@ -383,7 +383,11 @@ array of attributes.
 ## Doc.from_docs {id="from_docs",tag="staticmethod",version="3"}
 
 Concatenate multiple `Doc` objects to form a new one. Raises an error if the
-`Doc` objects do not all share the same `Vocab`.
+`Doc` objects do not all share the same `Vocab`. Non-empty docs must either
+all have stored token tensor features or all lack them. To merge docs with
+and without features, pass `exclude=["tensor"]`. When all lack features, the
+result has an empty tensor, or `None` if any non-empty input's tensor was
+deleted. Docs with no tokens do not participate in tensor concatenation.
 
 > #### Example
 >

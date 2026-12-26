@@ -1180,6 +1180,12 @@ cdef class Doc:
         """Concatenate multiple Doc objects to form a new one. Raises an error
         if the `Doc` objects do not all share the same `Vocab`.
 
+        Non-empty docs must either all have stored token tensor features or all
+        lack them. Use exclude=["tensor"] when merging docs with and without
+        features. If all lack features, the result has an empty tensor, or
+        None if any non-empty input's tensor was deleted. Docs with no tokens
+        do not participate in tensor concatenation.
+
         docs (list): A list of Doc objects.
         ensure_whitespace (bool): Insert a space between two adjacent docs
             whenever the first doc does not end in whitespace.
@@ -1289,7 +1295,17 @@ cdef class Doc:
 
         if "tensor" not in exclude and any(len(doc) for doc in docs):
             ops = get_current_ops()
-            concat_doc._tensor = ops.xp.vstack([ops.asarray(doc._tensor) for doc in docs if len(doc)])
+            tensors = [
+                ops.asarray(doc._tensor) if doc._tensor is not None else None
+                for doc in docs if len(doc)
+            ]
+            has_features = [tensor is not None and tensor.size > 0 for tensor in tensors]
+            if any(has_features) and not all(has_features):
+                raise ValueError(Errors.E1058)
+            if any(tensor is None for tensor in tensors):
+                concat_doc._tensor = None
+            elif all(has_features) or all(tensor.ndim == 2 for tensor in tensors):
+                concat_doc._tensor = ops.xp.vstack(tensors)
 
         return concat_doc
 
