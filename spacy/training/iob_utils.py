@@ -1,5 +1,6 @@
 import warnings
-from typing import Dict, Iterable, Iterator, List, Tuple, Union, cast
+from collections import deque
+from typing import Dict, Iterable, List, Tuple, Union, cast
 
 from ..errors import Errors, Warnings
 from ..tokens import Doc, Span
@@ -7,10 +8,27 @@ from ..tokens import Doc, Span
 
 def iob_to_biluo(tags: Iterable[str]) -> List[str]:
     out: List[str] = []
-    tags = list(tags)
-    while tags:
-        out.extend(_consume_os(tags))
-        out.extend(_consume_ent(tags))
+    remaining = deque(tags)
+    while remaining:
+        tag = remaining.popleft()
+        if tag == "O":
+            out.append(tag)
+            continue
+
+        label = tag[2:]
+        continuation = ("I" + tag[1:], "L" + tag[1:])
+        if not remaining or remaining[0] not in continuation:
+            if not label:
+                raise ValueError(Errors.E177.format(tag=tag))
+            out.append("U-" + label)
+            continue
+
+        out.append("B-" + label)
+        remaining.popleft()
+        while remaining and remaining[0] in continuation:
+            out.append("I-" + label)
+            remaining.popleft()
+        out.append("L-" + label)
     return out
 
 
@@ -23,33 +41,6 @@ def biluo_to_iob(tags: Iterable[str]) -> List[str]:
             tag = tag.replace("U-", "B-", 1).replace("L-", "I-", 1)
             out.append(tag)
     return out
-
-
-def _consume_os(tags: List[str]) -> Iterator[str]:
-    while tags and tags[0] == "O":
-        yield tags.pop(0)
-
-
-def _consume_ent(tags: List[str]) -> List[str]:
-    if not tags:
-        return []
-    tag = tags.pop(0)
-    target_in = "I" + tag[1:]
-    target_last = "L" + tag[1:]
-    length = 1
-    while tags and tags[0] in {target_in, target_last}:
-        length += 1
-        tags.pop(0)
-    label = tag[2:]
-    if length == 1:
-        if len(label) == 0:
-            raise ValueError(Errors.E177.format(tag=tag))
-        return ["U-" + label]
-    else:
-        start = "B-" + label
-        end = "L-" + label
-        middle = [f"I-{label}" for _ in range(1, length - 1)]
-        return [start] + middle + [end]
 
 
 def doc_to_biluo_tags(doc: Doc, missing: str = "O"):
