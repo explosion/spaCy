@@ -140,8 +140,28 @@ def test_de_tokenizer_keeps_gender_colon_in_sentence(de_tokenizer):
     ]
 
 
+@pytest.mark.issue(14111)
 @pytest.mark.parametrize(
-    "text", ["Achtung:Bitte", "Ort:Berlin", "Ergebnis:nicht", "Bayern:Dortmund"]
+    "text",
+    ["Kund:Innen", "Lehrer:In", "Sinti:zze", "Sinti:ze", "Rom:nja"],
+)
+def test_de_tokenizer_keeps_gender_colon_other_endings(de_tokenizer, text):
+    tokens = de_tokenizer(text)
+    assert [t.text for t in tokens] == [text]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Achtung:Bitte",
+        "Ort:Berlin",
+        "Ergebnis:nicht",
+        "Bayern:Dortmund",
+        "Antwort:Er",
+        "Ort:Innenstadt",
+        "Ort:Indien",
+        "Thema:zentral",
+    ],
 )
 def test_de_tokenizer_splits_colon_infix(de_tokenizer, text):
     tokens = de_tokenizer(text)
