@@ -284,7 +284,7 @@ def forward(model: Tok2VecListener, inputs, is_train: bool):
         if model._batch_id is None:
             outputs = []
             for doc in inputs:
-                if doc._tensor.size == 0:
+                if doc._tensor is None or doc._tensor.size == 0:
                     raise ValueError(Errors.E203.format(name="tok2vec"))
                 else:
                     outputs.append(doc._tensor)
@@ -302,7 +302,7 @@ def forward(model: Tok2VecListener, inputs, is_train: bool):
         outputs = []
         width = model.get_dim("nO")
         for doc in inputs:
-            if doc._tensor.size == 0:
+            if doc._tensor is None or doc._tensor.size == 0:
                 # But we do need to do *something* if the tensor hasn't been set.
                 # The compromise is to at least return data of the right shape,
                 # so the output is valid.

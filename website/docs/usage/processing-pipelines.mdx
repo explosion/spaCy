@@ -1586,14 +1586,17 @@ to `Doc.user_span_hooks` and `Doc.user_token_hooks`.
 | `user_token_hooks` | [`Token.similarity`](/api/token#similarity), [`Token.vector`](/api/token#vector), [`Token.has_vector`](/api/token#has_vector), [`Token.vector_norm`](/api/token#vector_norm), [`Token.conjuncts`](/api/token#conjuncts) |
 | `user_span_hooks`  | [`Span.similarity`](/api/span#similarity), [`Span.vector`](/api/span#vector), [`Span.has_vector`](/api/span#has_vector), [`Span.vector_norm`](/api/span#vector_norm), [`Span.root`](/api/span#root)                     |
 
-A `tensor` hook receives the `Doc` and returns an array with one row per token.
+A `tensor` hook receives the `Doc` and returns a two-dimensional NumPy or CuPy
+array of shape `(len(doc), width)`, with one row per token. Use a floating-point
+feature array (typically `float32`).
 It is called on access, including through `Token.tensor` and `Span.tensor`, so
 cache expensive results in your component if needed. Assigning to
 `doc.tensor` still updates the stored array, which becomes visible again if you
-remove the hook. Pipeline components, retokenization, copying and serialization
-use the stored tensor without calling the hook. The default vector and
-similarity APIs also continue to use the stored tensor. To customize those
-APIs using the lazy tensor, install the appropriate vector-related hooks as
+remove the hook. Deleting `doc.tensor` clears the stored tensor (`None`) but
+leaves an installed hook in place. Pipeline components, retokenization,
+copying and serialization use the stored tensor without calling the hook.
+The default vector and similarity APIs also continue to use the stored tensor.
+To customize those APIs using the lazy tensor, install the appropriate vector-related hooks as
 well. `Doc.to_bytes` and `Doc.to_dict` do not serialize hooks.
 
 ```python {title="Add custom similarity hooks"}

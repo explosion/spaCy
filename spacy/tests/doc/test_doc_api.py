@@ -608,6 +608,75 @@ def test_doc_api_tensor_hook_vector_independence():
     assert calls == [doc]
 
 
+@pytest.mark.issue(4439)
+@pytest.mark.parametrize("hooked", [False, True])
+@pytest.mark.parametrize("item", ["doc", "token", "span"])
+def test_doc_api_deleted_tensor_vector_fallback(hooked, item):
+    vocab = Vocab()
+    doc = Doc(vocab, words=["one", "two"])
+    control = Doc(vocab, words=["one", "two"])
+    doc.tensor = numpy.ones((len(doc), 3), dtype="f")
+    computed = numpy.ones((len(doc), 2), dtype="f")
+    calls = []
+
+    def get_tensor(current_doc):
+        calls.append(current_doc)
+        return computed
+
+    if hooked:
+        doc.user_hooks["tensor"] = get_tensor
+    del doc.tensor
+    assert doc.tensor is (computed if hooked else None)
+    calls.clear()
+    if item == "token":
+        actual, baseline = doc[0], control[0]
+    elif item == "span":
+        actual, baseline = doc[:], control[:]
+    else:
+        actual, baseline = doc, control
+    assert not actual.has_vector
+    assert not baseline.has_vector
+    assert_array_equal(actual.vector, baseline.vector)
+    assert actual.vector_norm == baseline.vector_norm
+    assert not calls
+
+
+@pytest.mark.issue(4439)
+def test_doc_api_deleted_tensor_as_doc():
+    doc = Doc(Vocab(), words=["one", "two"])
+    doc.tensor = numpy.ones((len(doc), 3), dtype="f")
+    del doc.tensor
+
+    def get_tensor(current_doc):
+        pytest.fail("Span.as_doc must not invoke the tensor hook")
+
+    doc.user_hooks["tensor"] = get_tensor
+    result = doc[1:].as_doc()
+    assert "tensor" in result.user_hooks
+    result.user_hooks = {}
+    assert result.tensor is None
+    assert "tensor" in doc.user_hooks
+
+
+@pytest.mark.issue(4439)
+def test_doc_api_deleted_tensor_extend():
+    doc = Doc(Vocab(), words=["one", "two"])
+    doc.tensor = numpy.ones((len(doc), 3), dtype="f")
+    del doc.tensor
+    stored = numpy.arange(6, dtype="f").reshape(2, 3)
+
+    def get_tensor(current_doc):
+        pytest.fail("extend_tensor must not invoke the tensor hook")
+
+    doc.user_hooks["tensor"] = get_tensor
+    doc.extend_tensor(stored)
+    del doc.user_hooks["tensor"]
+    assert_array_equal(doc.tensor, stored)
+    assert doc.tensor is not stored
+    doc.extend_tensor(stored)
+    assert_array_equal(doc.tensor, numpy.hstack((stored, stored)))
+
+
 def test_doc_api_has_vector():
     vocab = Vocab()
     vocab.reset_vectors(width=2)

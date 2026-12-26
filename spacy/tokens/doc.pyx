@@ -662,7 +662,7 @@ cdef class Doc:
             return self.user_hooks["has_vector"](self)
         elif self.vocab.vectors.size:
             return any(token.has_vector for token in self)
-        elif self._tensor.size:
+        elif self._tensor is not None and self._tensor.size:
             return True
         else:
             return False
@@ -671,6 +671,8 @@ cdef class Doc:
     def tensor(self):
         """Container for dense per-token representations. A user hook overrides
         reads of this property, not the stored tensor used by the pipeline.
+        The hook should return a two-dimensional numpy or cupy array with one
+        row per token. Deleting the attribute clears the stored tensor (None).
         """
         if "tensor" in self.user_hooks:
             return self.user_hooks["tensor"](self)
@@ -705,7 +707,7 @@ cdef class Doc:
         elif self.vocab.vectors.size > 0:
             self._vector = sum(t.vector for t in self) / len(self)
             return self._vector
-        elif self._tensor.size > 0:
+        elif self._tensor is not None and self._tensor.size > 0:
             self._vector = self._tensor.mean(axis=0)
             return self._vector
         else:
@@ -1487,6 +1489,9 @@ cdef class Doc:
         calling doc.extend_tensor with an array of shape (30, 64),
         doc.tensor == (30, 192).
         """
+        if self._tensor is None:
+            self._tensor = tensor.copy()
+            return
         xp = get_array_module(self._tensor)
         if self._tensor.size == 0:
             self._tensor.resize(tensor.shape, refcheck=False)

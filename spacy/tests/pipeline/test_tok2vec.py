@@ -244,6 +244,25 @@ def test_tok2vec_frozen_listener_tensor_hook():
     assert_array_equal(outputs[0], stored)
 
 
+@pytest.mark.issue(4439)
+@pytest.mark.parametrize("is_train", [False, True])
+def test_tok2vec_listener_deleted_tensor(is_train):
+    doc = Doc(Vocab(), words=["one", "two"])
+    doc.tensor = numpy.ones((len(doc), 3), dtype="f")
+    del doc.tensor
+    listener = Tok2VecListener("tok2vec", width=3)
+
+    def get_tensor(current_doc):
+        pytest.fail("The listener must not invoke the tensor hook")
+
+    doc.user_hooks["tensor"] = get_tensor
+    if is_train:
+        with pytest.raises(ValueError, match=r"\[E203\]"):
+            listener.begin_update([doc])
+    else:
+        assert_array_equal(listener.predict([doc])[0], numpy.zeros((2, 3)))
+
+
 @pytest.mark.parametrize("with_vectors", (False, True))
 def test_tok2vec_listener(with_vectors):
     orig_config = Config().from_str(cfg_string)

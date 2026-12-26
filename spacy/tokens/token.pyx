@@ -427,7 +427,11 @@ cdef class Token:
         """
         if "has_vector" in self.doc.user_token_hooks:
             return self.doc.user_token_hooks["has_vector"](self)
-        if self.vocab.vectors.size == 0 and self.doc._tensor.size != 0:
+        if (
+            self.vocab.vectors.size == 0
+            and self.doc._tensor is not None
+            and self.doc._tensor.size != 0
+        ):
             return True
         return self.vocab.has_vector(Token.get_struct_attr(self.c, self.vocab.vectors.attr))
 
@@ -442,7 +446,11 @@ cdef class Token:
         """
         if "vector" in self.doc.user_token_hooks:
             return self.doc.user_token_hooks["vector"](self)
-        if self.vocab.vectors.size == 0 and self.doc._tensor.size != 0:
+        if (
+            self.vocab.vectors.size == 0
+            and self.doc._tensor is not None
+            and self.doc._tensor.size != 0
+        ):
             return self.doc._tensor[self.i]
         else:
             return self.vocab.get_vector(Token.get_struct_attr(self.c, self.vocab.vectors.attr))
