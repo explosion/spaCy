@@ -24,9 +24,6 @@ for exc_data in [
     {NORM: "إلى آخره", ORTH: "إلخ"},
     {NORM: "انتهى", ORTH: "اهـ"},
     {NORM: "حدّثنا", ORTH: "ثنا"},
-    {NORM: "حدثني", ORTH: "ثنى"},
-    {NORM: "أنبأنا", ORTH: "أنا"},
-    {NORM: "أخبرنا", ORTH: "نا"},
     {NORM: "مصدر سابق", ORTH: "م. س"},
     {NORM: "مصدر نفسه", ORTH: "م. ن"},
 ]:
