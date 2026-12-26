@@ -729,6 +729,12 @@ def test_iob_to_biluo():
         iob_to_biluo(bad_iob)
 
 
+def test_iob_to_biluo_iterator():
+    tags = ["O", "B-ORG", "I-ORG", "I-ORG", "B-ORG", "I-LOC", "O"]
+    expected = ["O", "B-ORG", "I-ORG", "L-ORG", "U-ORG", "U-LOC", "O"]
+    assert iob_to_biluo(iter(tags)) == expected
+
+
 def test_roundtrip_docs_to_docbin(doc):
     text = doc.text
     idx = [t.idx for t in doc]
