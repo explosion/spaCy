@@ -1,5 +1,7 @@
 import pytest
 
+from spacy.lang.el.lex_attrs import like_num
+
 
 def test_el_tokenizer_handles_long_text(el_tokenizer):
     text = """Η Ελλάδα (παλαιότερα Ελλάς), επίσημα γνωστή ως Ελληνική Δημοκρατία,\
@@ -29,3 +31,10 @@ def test_el_tokenizer_handles_long_text(el_tokenizer):
 def test_el_tokenizer_handles_cnts(el_tokenizer, text, length):
     tokens = el_tokenizer(text)
     assert len(tokens) == length
+
+
+@pytest.mark.parametrize(
+    "word", ["μία", "δεκατρία", "διακόσιες", "διακόσια", "χίλια", "εκατομμύρια"]
+)
+def test_el_lex_attrs_like_num(word):
+    assert like_num(word)
