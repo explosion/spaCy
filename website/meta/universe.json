@@ -1,6 +1,31 @@
 {
     "resources": [
         {
+            "id": "spacy-move-spans",
+            "title": "Move Spans",
+            "slogan": "Find game notation in prose and audit token alignment",
+            "description": "Suggest candidate moves in English chess notation, roll-prefixed backgammon steps and clock controls in multilingual prose. Keep exact character offsets even when token boundaries prevent creating a span. Includes a small error analysis. This component uses syntax rules and does not check move legality.",
+            "github": "poyeshsoftware/spacy-move-spans",
+            "url": "https://github.com/poyeshsoftware/spacy-move-spans",
+            "author": "Poyesh Software",
+            "author_links": {
+                "github": "poyeshsoftware"
+            },
+            "category": [
+                "pipeline"
+            ],
+            "code_example": [
+                "import spacy",
+                "from spacy_move_spans import export",
+                "",
+                "nlp = spacy.blank(\"en\")",
+                "nlp.add_pipe(\"move_spans\")",
+                "doc = nlp(\"Clock: 10+5. Try Nf3 before O-O.\")",
+                "print(export(doc))"
+            ],
+            "code_language": "python"
+        },
+        {
             "id": "TeNs",
             "title": "Temporal Expressions Normalization spaCy",
             "thumb": "https://github-production-user-asset-6210df.s3.amazonaws.com/40547052/433595900-fae3c9d9-7181-4d8b-8b49-e6dc4fca930b.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAVCODYLSA53PQK4ZA%2F20250414%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20250414T235545Z&X-Amz-Expires=300&X-Amz-Signature=e21d3c06300ceb15fa1dadd7cb60081cc9f1b35e5a7bfd07f6e8b90dd7fad9d0&X-Amz-SignedHeaders=host",
