@@ -1,3 +1,4 @@
+import pickle
 import zlib
 from pathlib import Path
 from typing import Dict, Iterable, Iterator, List, Optional, Set, Union
@@ -8,7 +9,6 @@ from numpy import ndarray
 from thinc.api import NumpyOps
 
 from ..attrs import IDS, ORTH, SPACY, intify_attr
-from ..compat import copy_reg
 from ..errors import Errors
 from ..util import SimpleFrozenList, ensure_path
 from ..vocab import Vocab
@@ -188,6 +188,12 @@ class DocBin:
         self.flags.extend(other.flags)
         self.user_data.extend(other.user_data)
 
+    def __reduce_ex__(self, protocol: int):
+        bytes_data = self.to_bytes()
+        if protocol >= 5:
+            bytes_data = pickle.PickleBuffer(bytes_data)
+        return (unpickle_bin, (bytes_data,))
+
     def to_bytes(self) -> bytes:
         """Serialize the DocBin's annotations to a bytestring.
 
@@ -299,7 +305,6 @@ def unpickle_bin(byte_string):
     return DocBin().from_bytes(byte_string)
 
 
-copy_reg.pickle(DocBin, pickle_bin, unpickle_bin)
 # Compatibility, as we had named it this previously.
 Binder = DocBin
 

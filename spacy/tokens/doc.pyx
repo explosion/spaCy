@@ -9,6 +9,7 @@ from libc.string cimport memcpy
 
 import copy
 import itertools
+import pickle
 import warnings
 from collections import Counter, defaultdict
 from enum import Enum
@@ -48,7 +49,6 @@ from .token cimport Token
 
 from .. import parts_of_speech, schemas, util
 from ..attrs import IDS, intify_attr
-from ..compat import copy_reg
 from ..errors import Errors, Warnings
 from ..util import get_words_and_spaces
 from ._retokenize import Retokenizer
@@ -1782,6 +1782,20 @@ cdef class Doc:
         attrs.extend(intify_attr(x) for x in DOCBIN_ALL_ATTRS)
         return tuple(attrs)
 
+    def __reduce_ex__(self, protocol):
+        bytes_data = self.to_bytes(exclude=["vocab", "user_data", "user_hooks"])
+        hooks_and_data = (
+            self.user_data,
+            self.user_hooks,
+            self.user_span_hooks,
+            self.user_token_hooks,
+        )
+        hooks_and_data_bytes = srsly.pickle_dumps(hooks_and_data)
+        if protocol >= 5:
+            bytes_data = pickle.PickleBuffer(bytes_data)
+            hooks_and_data_bytes = pickle.PickleBuffer(hooks_and_data_bytes)
+        return (unpickle_doc, (self.vocab, hooks_and_data_bytes, bytes_data))
+
 
 cdef int token_by_start(const TokenC* tokens, int length, int start_char) except -2:
     cdef int i = token_by_char(tokens, length, start_char)
@@ -1970,9 +1984,6 @@ def unpickle_doc(vocab, hooks_and_data, bytes_data):
     doc.user_span_hooks.update(span_hooks)
     doc.user_token_hooks.update(token_hooks)
     return doc
-
-
-copy_reg.pickle(Doc, pickle_doc, unpickle_doc)
 
 
 def remove_label_if_necessary(attributes):

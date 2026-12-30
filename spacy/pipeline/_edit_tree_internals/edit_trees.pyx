@@ -8,6 +8,8 @@ from libcpp.vector cimport vector
 
 from ...typedefs cimport hash_t
 
+import pickle
+
 from ... import util
 from ...errors import Errors
 from ...strings import StringStore
@@ -272,8 +274,11 @@ cdef class EditTrees:
             tree_hash = edittree_hash(c_tree)
             self.map.insert(pair[hash_t, uint32_t](tree_hash, tree_id))
 
-    def __reduce__(self):
-        return (unpickle_edittrees, (self.strings, self.to_bytes()))
+    def __reduce_ex__(self, protocol):
+        trees_data = self.to_bytes()
+        if protocol >= 5:
+            trees_data = pickle.PickleBuffer(trees_data)
+        return (unpickle_edittrees, (self.strings, trees_data))
 
 
 def unpickle_edittrees(strings, trees_data):

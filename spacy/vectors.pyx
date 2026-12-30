@@ -6,6 +6,7 @@ from libc.stdint cimport uint32_t, uint64_t
 from libcpp.set cimport set as cppset
 from murmurhash.mrmr cimport hash128_x64
 
+import pickle
 import warnings
 from enum import Enum
 from pathlib import Path
@@ -257,8 +258,11 @@ cdef class Vectors(BaseVectors):
             return -1
         return len(self.key2row)
 
-    def __reduce__(self):
-        return (unpickle_vectors, (self.to_bytes(),))
+    def __reduce_ex__(self, protocol):
+        bytes_data = self.to_bytes()
+        if protocol >= 5:
+            bytes_data = pickle.PickleBuffer(bytes_data)
+        return (unpickle_vectors, (bytes_data,))
 
     def __getitem__(self, key):
         """Get a vector by key. If the key is not found, a KeyError is raised.
