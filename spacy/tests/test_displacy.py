@@ -1,3 +1,5 @@
+from xml.etree import ElementTree
+
 import numpy
 import pytest
 
@@ -289,6 +291,41 @@ def test_displacy_parse_deps(en_vocab):
         {"start": 2, "end": 3, "label": "det", "dir": "left"},
         {"start": 1, "end": 3, "label": "attr", "dir": "right"},
     ]
+
+
+@pytest.mark.issue(6773)
+@pytest.mark.parametrize(
+    "options,expected",
+    [
+        ({}, ["NOUN"]),
+        ({"fine_grained": True}, ["NNS"]),
+        ({"show_both_tags": True}, ["NOUN", "NNS"]),
+        (
+            {"show_both_tags": True, "fine_grained": True, "add_lemma": True},
+            ["cat", "NOUN", "NNS"],
+        ),
+    ],
+)
+def test_displacy_dependency_tags(en_vocab, options, expected):
+    doc = Doc(
+        en_vocab,
+        words=["cats"],
+        pos=["NOUN"],
+        tags=["NNS"],
+        lemmas=["cat"],
+        deps=["ROOT"],
+    )
+    svg = displacy.render(doc, style="dep", options=options, jupyter=False)
+    spans = ElementTree.fromstring(svg).findall(".//{http://www.w3.org/2000/svg}tspan")
+    assert [span.text for span in spans] == ["cats", *expected]
+
+
+@pytest.mark.parametrize("pos,tag", [("NOUN", ""), ("", "NN"), ("NOUN", "N&N")])
+def test_displacy_available_tags(de_vocab, pos, tag):
+    doc = Doc(de_vocab, words=["Haus"], pos=[pos], tags=[tag], deps=["ROOT"])
+    svg = displacy.render(doc, options={"show_both_tags": True}, jupyter=False)
+    spans = ElementTree.fromstring(svg).findall(".//{http://www.w3.org/2000/svg}tspan")
+    assert [span.text for span in spans] == ["Haus"] + [t for t in (pos, tag) if t]
 
 
 def test_displacy_invalid_arcs():

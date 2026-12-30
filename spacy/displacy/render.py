@@ -6,6 +6,7 @@ from ..util import escape_html, minify_html, registry
 from .templates import (
     TPL_DEP_ARCS,
     TPL_DEP_SVG,
+    TPL_DEP_TAG,
     TPL_DEP_WORDS,
     TPL_DEP_WORDS_LEMMA,
     TPL_ENT,
@@ -366,9 +367,11 @@ class DependencyRenderer:
         self.offset_y = self.distance / 2 * self.highest_level + self.arrow_stroke
         self.width = self.offset_x + len(words) * self.distance
         self.height = self.offset_y + 3 * self.word_spacing
+        if any(w.get("fine_tag") for w in words):
+            self.height += self.word_spacing
         self.id = render_id
         words_svg = [
-            self.render_word(w["text"], w["tag"], w.get("lemma", None), i)
+            self.render_word(w["text"], w["tag"], w.get("lemma"), i, w.get("fine_tag"))
             for i, w in enumerate(words)
         ]
         arcs_svg = [
@@ -388,12 +391,21 @@ class DependencyRenderer:
             lang=self.lang,
         )
 
-    def render_word(self, text: str, tag: str, lemma: Optional[str], i: int) -> str:
+    def render_word(
+        self,
+        text: str,
+        tag: str,
+        lemma: Optional[str],
+        i: int,
+        fine_tag: Optional[str] = None,
+    ) -> str:
         """Render individual word.
 
         text (str): Word text.
         tag (str): Part-of-speech tag.
+        lemma (Optional[str]): Word lemma.
         i (int): Unique ID, typically word index.
+        fine_tag (Optional[str]): Additional fine-grained tag.
         RETURNS (str): Rendered SVG markup.
         """
         y = self.offset_y + self.word_spacing
@@ -401,11 +413,15 @@ class DependencyRenderer:
         if self.direction == "rtl":
             x = self.width - x
         html_text = escape_html(text)
+        tags = TPL_DEP_TAG.format(tag=escape_html(tag), x=x)
+        if fine_tag:
+            extra = TPL_DEP_TAG.format(tag=escape_html(fine_tag), x=x)
+            tags = tags + extra if tag else extra
         if lemma is not None:
             return TPL_DEP_WORDS_LEMMA.format(
-                text=html_text, tag=tag, lemma=lemma, x=x, y=y
+                text=html_text, tags=tags, lemma=lemma, x=x, y=y
             )
-        return TPL_DEP_WORDS.format(text=html_text, tag=tag, x=x, y=y)
+        return TPL_DEP_WORDS.format(text=html_text, tags=tags, x=x, y=y)
 
     def render_arrow(
         self, label: str, start: int, end: int, direction: str, i: int
