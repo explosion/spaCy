@@ -837,6 +837,31 @@ def test_debug_data_streams_corpora(tmp_path, capsys):
     assert "1 training examples also in evaluation data" in output
 
 
+def test_debug_data_label_counts_per_doc():
+    nlp = English()
+    doc = Doc(nlp.vocab, words=["London", "to", "Paris"], ents=["B-LOC", "O", "B-LOC"])
+    doc.spans["sc"] = [Span(doc, 0, 1, "LOC"), Span(doc, 2, 3, "LOC")]
+    other = Doc(nlp.vocab, words=["Elsewhere"], ents=["O"])
+    examples = (Example(d, d) for d in [doc, other])
+    data = _compile_gold(examples, ["ner", "spancat"], nlp, True)
+
+    assert data["ner"]["LOC"] == data["spancat"]["sc"]["LOC"] == 2
+    assert data["ner_docs"]["LOC"] == data["spancat_docs"]["sc"]["LOC"] == 1
+    assert data["spans_length"]["sc"]["LOC"] == Counter({1: 2})
+    assert _get_span_characteristics(data, "sc")["p_bounds"]["LOC"] == {"to": 1.0}
+
+
+def test_debug_data_counts_both_parses():
+    nlp = English()
+    doc = nlp.make_doc("He pretty quickly walks away")
+    eg = Example.from_dict(doc, {"heads": [3, 2, 3, 3, 2], "deps": ["dep"] * 5})
+    data = _compile_gold(iter([eg]), ["parser"], nlp, True, collect_unprojected=True)
+
+    assert data["n_nonproj"] == 0
+    assert data["unprojected"]["n_nonproj"] == 1
+    assert data["unprojected"]["deps"] == Counter({"dep": 5})
+
+
 def test_debug_data_compile_gold():
     nlp = English()
     pred = Doc(nlp.vocab, words=["Token", ".", "New", "York", "City"])
@@ -876,26 +901,24 @@ def test_debug_data_compile_gold_for_spans(component_name):
     data = _compile_gold([eg], [component_name], nlp, True)
 
     assert data["spancat"][spans_key] == Counter({"ORG": 1, "GPE": 1})
-    assert data["spans_length"][spans_key] == {"ORG": [3], "GPE": [1]}
-    assert data["spans_per_type"][spans_key] == {
-        "ORG": [Span(ref, 3, 6, "ORG")],
-        "GPE": [Span(ref, 5, 6, "GPE")],
+    assert data["spans_length"][spans_key] == {
+        "ORG": Counter({3: 1}),
+        "GPE": Counter({1: 1}),
     }
-    assert data["sb_per_type"][spans_key] == {
-        "ORG": {"start": [ref[2:3]], "end": [ref[6:7]]},
-        "GPE": {"start": [ref[4:5]], "end": [ref[6:7]]},
+    assert data["span_words"][spans_key] == {
+        "ORG": Counter({"Bank": 1, "of": 1, "China": 1}),
+        "GPE": Counter({"China": 1}),
+    }
+    assert data["span_boundaries"][spans_key] == {
+        "ORG": {"start": Counter({"the": 1}), "end": Counter({".": 1})},
+        "GPE": {"start": Counter({"of": 1}), "end": Counter({".": 1})},
     }
 
 
 def test_frequency_distribution_is_correct():
-    nlp = English()
-    docs = [
-        Doc(nlp.vocab, words=["Bank", "of", "China"]),
-        Doc(nlp.vocab, words=["China"]),
-    ]
-
+    counts = Counter(["Bank", "of", "China", "china"])
     expected = Counter({"china": 0.5, "bank": 0.25, "of": 0.25})
-    freq_distribution = _get_distribution(docs, normalize=True)
+    freq_distribution = _get_distribution(counts)
     assert freq_distribution == expected
 
 
@@ -920,7 +943,7 @@ def test_get_span_characteristics_return_value():
     examples = [eg]
     data = _compile_gold(examples, ["spancat"], nlp, True)
     span_characteristics = _get_span_characteristics(
-        examples=examples, compiled_gold=data, spans_key=spans_key
+        compiled_gold=data, spans_key=spans_key
     )
 
     assert {"sd", "bd", "lengths"}.issubset(span_characteristics.keys())
@@ -942,7 +965,7 @@ def test_ensure_print_span_characteristics_wont_fail():
     examples = [eg]
     data = _compile_gold(examples, ["spancat"], nlp, True)
     span_characteristics = _get_span_characteristics(
-        examples=examples, compiled_gold=data, spans_key=spans_key
+        compiled_gold=data, spans_key=spans_key
     )
     _print_span_characteristics(span_characteristics)
 

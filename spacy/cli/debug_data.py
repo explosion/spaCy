@@ -1,6 +1,6 @@
 import math
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import (
     Any,
@@ -8,7 +8,6 @@ from typing import (
     Iterable,
     List,
     Optional,
-    Sequence,
     Set,
     Tuple,
     Union,
@@ -153,17 +152,16 @@ def debug_data(
     nlp.initialize(lambda: train_corpus(nlp))
     msg.good("Pipeline can be initialized with data")
 
-    train_dataset = list(train_corpus(nlp))
-    dev_dataset = list(dev_corpus(nlp))
+    # Collect both versions of the dependency parse while each example is in memory.
+    gold_train_data = _compile_gold(
+        train_corpus(nlp), factory_names, nlp, make_proj=True, collect_unprojected=True
+    )
+    gold_train_unpreprocessed_data = gold_train_data["unprojected"]
+    gold_dev_data = _compile_gold(dev_corpus(nlp), factory_names, nlp, make_proj=True)
     msg.good("Corpus is loadable")
 
-    # Create all gold data here to avoid iterating over the train_dataset constantly
-    gold_train_data = _compile_gold(train_dataset, factory_names, nlp, make_proj=True)
-    gold_train_unpreprocessed_data = _compile_gold(
-        train_dataset, factory_names, nlp, make_proj=False
-    )
-    gold_dev_data = _compile_gold(dev_dataset, factory_names, nlp, make_proj=True)
-
+    n_train = gold_train_data["n_docs"]
+    n_dev = gold_dev_data["n_docs"]
     train_texts = gold_train_data["texts"]
     dev_texts = gold_dev_data["texts"]
     frozen_components = T["frozen_components"]
@@ -175,8 +173,8 @@ def debug_data(
         msg.text(f"Components from other pipelines: {', '.join(resume_components)}")
     if frozen_components:
         msg.text(f"Frozen components: {', '.join(frozen_components)}")
-    msg.text(f"{len(train_dataset)} training docs")
-    msg.text(f"{len(dev_dataset)} evaluation docs")
+    msg.text(f"{n_train} training docs")
+    msg.text(f"{n_dev} evaluation docs")
 
     if not len(gold_dev_data):
         msg.fail("No evaluation docs")
@@ -187,9 +185,9 @@ def debug_data(
         msg.good("No overlap between training and evaluation data")
     # TODO: make this feedback more fine-grained and report on updated
     # components vs. blank components
-    if not resume_components and len(train_dataset) < BLANK_MODEL_THRESHOLD:
-        text = f"Low number of examples to train a new pipeline ({len(train_dataset)})"
-        if len(train_dataset) < BLANK_MODEL_MIN_THRESHOLD:
+    if not resume_components and n_train < BLANK_MODEL_THRESHOLD:
+        text = f"Low number of examples to train a new pipeline ({n_train})"
+        if n_train < BLANK_MODEL_MIN_THRESHOLD:
             msg.fail(text)
         else:
             msg.warn(text)
@@ -284,17 +282,13 @@ def debug_data(
                     )
                     has_low_data_warning = True
                 # Check for negative examples
-                with msg.loading("Analyzing label distribution..."):
-                    neg_docs = _get_examples_without_label(
-                        train_dataset, label, "spancat", spans_key
-                    )
-                if neg_docs == 0:
+                if gold_train_data["spancat_docs"][spans_key][label] == n_train:
                     msg.warn(f"No examples for texts WITHOUT new label '{label}'")
                     has_no_neg_warning = True
 
             with msg.loading("Obtaining span characteristics..."):
                 span_characteristics = _get_span_characteristics(
-                    train_dataset, gold_train_data, spans_key
+                    gold_train_data, spans_key
                 )
 
             msg.info(f"Span characteristics for spans_key '{spans_key}'")
@@ -418,9 +412,7 @@ def debug_data(
                 )
                 has_low_data_warning = True
 
-                with msg.loading("Analyzing label distribution..."):
-                    neg_docs = _get_examples_without_label(train_dataset, label, "ner")
-                if neg_docs == 0:
+                if gold_train_data["ner_docs"][label] == n_train:
                     msg.warn(f"No examples for texts WITHOUT new label '{label}'")
                     has_no_neg_warning = True
 
@@ -797,32 +789,57 @@ def _load_file(file_path: Path, msg: Printer) -> None:
     )
 
 
+def _parse_counts() -> Dict[str, Any]:
+    return {
+        "deps": Counter(),
+        "roots": Counter(),
+        "n_sents": 0,
+        "n_nonproj": 0,
+        "n_cycles": 0,
+    }
+
+
+def _count_parse(eg: Example, data: Dict[str, Any], make_proj: bool) -> None:
+    aligned_heads, aligned_deps = eg.get_aligned_parse(projectivize=make_proj)
+    data["deps"].update([x for x in aligned_deps if x is not None])
+    for i, (dep, head) in enumerate(zip(aligned_deps, aligned_heads)):
+        if head == i:
+            data["roots"].update([dep])
+            data["n_sents"] += 1
+    if nonproj.is_nonproj_tree(aligned_heads):
+        data["n_nonproj"] += 1
+    if nonproj.contains_cycle(aligned_heads):
+        data["n_cycles"] += 1
+
+
 def _compile_gold(
-    examples: Sequence[Example],
+    examples: Iterable[Example],
     factory_names: List[str],
     nlp: Language,
     make_proj: bool,
+    *,
+    collect_unprojected: bool = False,
 ) -> Dict[str, Any]:
     data: Dict[str, Any] = {
+        **_parse_counts(),
+        "unprojected": _parse_counts(),
+        "n_docs": 0,
+        "ner_docs": Counter(),
+        "spancat_docs": defaultdict(Counter),
         "ner": Counter(),
         "cats": Counter(),
         "tags": Counter(),
         "morphs": Counter(),
-        "deps": Counter(),
         "words": Counter(),
-        "roots": Counter(),
-        "spancat": dict(),
+        "spancat": defaultdict(Counter),
         "spans_length": dict(),
-        "spans_per_type": dict(),
-        "sb_per_type": dict(),
+        "span_words": {},
+        "span_boundaries": {},
         "ws_ents": 0,
         "boundary_cross_ents": 0,
         "n_words": 0,
         "n_misaligned_words": 0,
         "words_missing_vectors": Counter(),
-        "n_sents": 0,
-        "n_nonproj": 0,
-        "n_cycles": 0,
         "n_cats_multilabel": 0,
         "n_cats_bad_values": 0,
         "texts": set(),
@@ -834,6 +851,7 @@ def _compile_gold(
     if "trainable_lemmatizer" in factory_names:
         trees = EditTrees(nlp.vocab.strings)
     for eg in examples:
+        data["n_docs"] += 1
         gold = eg.reference
         doc = eg.predicted
         valid_words = [x.text for x in gold]
@@ -852,7 +870,15 @@ def _compile_gold(
                     data["words_missing_vectors"].update([word])
         if "ner" in factory_names:
             sent_starts = eg.get_aligned_sent_starts()
-            for i, label in enumerate(eg.get_aligned_ner()):
+            ner = eg.get_aligned_ner()
+            data["ner_docs"].update(
+                {
+                    remove_bilu_prefix(label)
+                    for label in ner
+                    if label not in ("O", "-", None)
+                }
+            )
+            for i, label in enumerate(ner):
                 if label is None:
                     continue
                 if label.startswith(("B-", "U-", "L-")) and doc[i].is_space:
@@ -866,58 +892,31 @@ def _compile_gold(
                 elif label == "-":
                     data["ner"]["-"] += 1
         if "spancat" in factory_names or "spancat_singlelabel" in factory_names:
-            for spans_key in list(eg.reference.spans.keys()):
-                # Obtain the span frequency
-                if spans_key not in data["spancat"]:
-                    data["spancat"][spans_key] = Counter()
-                for i, span in enumerate(eg.reference.spans[spans_key]):
-                    if span.label_ is None:
+            # Span objects keep the entire reference Doc alive. The report only
+            # needs token counts, span lengths and the labels present in each Doc.
+            for spans_key, spans in gold.spans.items():
+                counts = data["spancat"][spans_key]
+                lengths = data["spans_length"].setdefault(
+                    spans_key, defaultdict(Counter)
+                )
+                words = data["span_words"].setdefault(spans_key, defaultdict(Counter))
+                boundaries = data["span_boundaries"].setdefault(spans_key, {})
+                seen = set()
+                for span in spans:
+                    label = span.label_
+                    if label is None:
                         continue
-                    else:
-                        data["spancat"][spans_key][span.label_] += 1
-
-                # Obtain the span length
-                if spans_key not in data["spans_length"]:
-                    data["spans_length"][spans_key] = dict()
-                for span in gold.spans[spans_key]:
-                    if span.label_ is None:
-                        continue
-                    if span.label_ not in data["spans_length"][spans_key]:
-                        data["spans_length"][spans_key][span.label_] = []
-                    data["spans_length"][spans_key][span.label_].append(len(span))
-
-                # Obtain spans per span type
-                if spans_key not in data["spans_per_type"]:
-                    data["spans_per_type"][spans_key] = dict()
-                for span in gold.spans[spans_key]:
-                    if span.label_ not in data["spans_per_type"][spans_key]:
-                        data["spans_per_type"][spans_key][span.label_] = []
-                    data["spans_per_type"][spans_key][span.label_].append(span)
-
-                # Obtain boundary tokens per span type
-                window_size = 1
-                if spans_key not in data["sb_per_type"]:
-                    data["sb_per_type"][spans_key] = dict()
-                for span in gold.spans[spans_key]:
-                    if span.label_ not in data["sb_per_type"][spans_key]:
-                        # Creating a data structure that holds the start and
-                        # end tokens for each span type
-                        data["sb_per_type"][spans_key][span.label_] = {
-                            "start": [],
-                            "end": [],
-                        }
-                    for offset in range(window_size):
-                        sb_start_idx = span.start - (offset + 1)
-                        if sb_start_idx >= 0:
-                            data["sb_per_type"][spans_key][span.label_]["start"].append(
-                                gold[sb_start_idx : sb_start_idx + 1]
-                            )
-
-                        sb_end_idx = span.end + (offset + 1)
-                        if sb_end_idx <= len(gold):
-                            data["sb_per_type"][spans_key][span.label_]["end"].append(
-                                gold[sb_end_idx - 1 : sb_end_idx]
-                            )
+                    seen.add(label)
+                    counts[label] += 1
+                    lengths[label][len(span)] += 1
+                    words[label].update(token.text for token in span)
+                    if label not in boundaries:
+                        boundaries[label] = {"start": Counter(), "end": Counter()}
+                    if span.start > 0:
+                        boundaries[label]["start"][gold[span.start - 1].text] += 1
+                    if span.end < len(gold):
+                        boundaries[label]["end"][gold[span.end].text] += 1
+                data["spancat_docs"][spans_key].update(seen)
 
         if "textcat" in factory_names or "textcat_multilabel" in factory_names:
             data["cats"].update(gold.cats)
@@ -952,16 +951,9 @@ def _compile_gold(
                     ]
                     data["morphs"].update([label])
         if "parser" in factory_names:
-            aligned_heads, aligned_deps = eg.get_aligned_parse(projectivize=make_proj)
-            data["deps"].update([x for x in aligned_deps if x is not None])
-            for i, (dep, head) in enumerate(zip(aligned_deps, aligned_heads)):
-                if head == i:
-                    data["roots"].update([dep])
-                    data["n_sents"] += 1
-            if nonproj.is_nonproj_tree(aligned_heads):
-                data["n_nonproj"] += 1
-            if nonproj.contains_cycle(aligned_heads):
-                data["n_cycles"] += 1
+            _count_parse(eg, data, make_proj)
+            if collect_unprojected:
+                _count_parse(eg, data["unprojected"], False)
         if "trainable_lemmatizer" in factory_names:
             # from EditTreeLemmatizer._labels_from_data
             if all(token.lemma == 0 for token in gold):
@@ -1016,33 +1008,6 @@ def _format_freqs(freqs: Dict[int, float], sort: bool = True) -> str:
     )
 
 
-def _get_examples_without_label(
-    data: Sequence[Example],
-    label: str,
-    component: Literal["ner", "spancat"] = "ner",
-    spans_key: Optional[str] = "sc",
-) -> int:
-    count = 0
-    for eg in data:
-        if component == "ner":
-            labels = [
-                remove_bilu_prefix(label)
-                for label in eg.get_aligned_ner()
-                if label not in ("O", "-", None)
-            ]
-
-        if component == "spancat":
-            labels = (
-                [span.label_ for span in eg.reference.spans[spans_key]]
-                if spans_key in eg.reference.spans
-                else []
-            )
-
-        if label not in labels:
-            count += 1
-    return count
-
-
 def _get_labels_from_model(nlp: Language, factory_name: str) -> Set[str]:
     pipe_names = [
         pipe_name
@@ -1073,9 +1038,10 @@ def _get_labels_from_spancat(nlp: Language) -> Dict[str, Set[str]]:
     return labels
 
 
-def _gmean(l: List) -> float:
-    """Compute geometric mean of a list"""
-    return math.exp(math.fsum(math.log(i) for i in l) / len(l))
+def _gmean(lengths: Counter) -> float:
+    """Compute the geometric mean from a histogram of span lengths."""
+    total = math.fsum(math.log(i) for i in lengths.elements())
+    return math.exp(total / sum(lengths.values()))
 
 
 def _wgt_average(metric: Dict[str, float], frequencies: Counter) -> float:
@@ -1083,18 +1049,13 @@ def _wgt_average(metric: Dict[str, float], frequencies: Counter) -> float:
     return total / sum(frequencies.values())
 
 
-def _get_distribution(docs, normalize: bool = True) -> Counter:
-    """Get the frequency distribution given a set of Docs"""
-    word_counts: Counter = Counter()
-    for doc in docs:
-        for token in doc:
-            # Normalize the text
-            t = token.text.lower().replace("``", '"').replace("''", '"')
-            word_counts[t] += 1
-    if normalize:
-        total = sum(word_counts.values(), 0.0)
-        word_counts = Counter({k: v / total for k, v in word_counts.items()})
-    return word_counts
+def _get_distribution(counts: Counter) -> Counter:
+    """Normalize token frequencies, combining case and quote variants."""
+    words: Counter = Counter()
+    for text, count in counts.items():
+        words[text.lower().replace("``", '"').replace("''", '"')] += count
+    total = sum(words.values(), 0.0)
+    return Counter({k: v / total for k, v in words.items()})
 
 
 def _get_kl_divergence(p: Counter, q: Counter) -> float:
@@ -1115,7 +1076,7 @@ def _format_span_row(span_data: List[Dict], labels: List[str]) -> List[Any]:
 
 
 def _get_span_characteristics(
-    examples: List[Example], compiled_gold: Dict[str, Any], spans_key: str
+    compiled_gold: Dict[str, Any], spans_key: str
 ) -> Dict[str, Any]:
     """Obtain all span characteristics"""
     data_labels = compiled_gold["spancat"][spans_key]
@@ -1124,22 +1085,19 @@ def _get_span_characteristics(
         label: _gmean(l)
         for label, l in compiled_gold["spans_length"][spans_key].items()
     }
-    spans_per_type = {
-        label: len(spans)
-        for label, spans in compiled_gold["spans_per_type"][spans_key].items()
-    }
+    spans_per_type = dict(data_labels)
     min_lengths = [min(l) for l in compiled_gold["spans_length"][spans_key].values()]
     max_lengths = [max(l) for l in compiled_gold["spans_length"][spans_key].values()]
 
     # Get relevant distributions: corpus, spans, span boundaries
-    p_corpus = _get_distribution([eg.reference for eg in examples], normalize=True)
+    p_corpus = _get_distribution(compiled_gold["words"])
     p_spans = {
-        label: _get_distribution(spans, normalize=True)
-        for label, spans in compiled_gold["spans_per_type"][spans_key].items()
+        label: _get_distribution(words)
+        for label, words in compiled_gold["span_words"][spans_key].items()
     }
     p_bounds = {
-        label: _get_distribution(sb["start"] + sb["end"], normalize=True)
-        for label, sb in compiled_gold["sb_per_type"][spans_key].items()
+        label: _get_distribution(sb["start"] + sb["end"])
+        for label, sb in compiled_gold["span_boundaries"][spans_key].items()
     }
 
     # Compute for actual span characteristics
@@ -1207,21 +1165,15 @@ def _get_spans_length_freq_dist(
     length_dict: Dict, threshold=SPAN_LENGTH_THRESHOLD_PERCENTAGE
 ) -> Dict[int, float]:
     """Get frequency distribution of spans length under a certain threshold"""
-    all_span_lengths = []
-    for _, lengths in length_dict.items():
-        all_span_lengths.extend(lengths)
-
     freq_dist: Counter = Counter()
-    for i in all_span_lengths:
-        if freq_dist.get(i):
-            freq_dist[i] += 1
-        else:
-            freq_dist[i] = 1
+    for lengths in length_dict.values():
+        freq_dist.update(lengths)
+    total = sum(freq_dist.values())
 
     # We will be working with percentages instead of raw counts
     freq_dist_percentage = {}
     for span_length, count in freq_dist.most_common():
-        percentage = (count / len(all_span_lengths)) * 100.0
+        percentage = (count / total) * 100.0
         percentage = round(percentage, 2)
         freq_dist_percentage[span_length] = percentage
 
