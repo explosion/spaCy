@@ -1,4 +1,5 @@
 import functools
+import pickle
 from contextlib import ExitStack, contextmanager
 from typing import Iterator, Optional
 
@@ -14,7 +15,6 @@ from .typedefs cimport attr_t
 
 from . import util
 from .attrs import IS_STOP, NORM, intify_attrs
-from .compat import copy_reg
 from .errors import Errors
 from .lang.lex_attrs import LEX_ATTRS, get_lang, is_stop
 from .lang.norm_exceptions import BASE_NORMS
@@ -617,6 +617,23 @@ cdef class Vocab:
         # I'm not sure this made sense. Disable it for now.
         raise NotImplementedError
 
+    def __reduce_ex__(self, protocol):
+        lex_attr_getters = srsly.pickle_dumps(self.lex_attr_getters)
+        if protocol >= 5:
+            lex_attr_getters = pickle.PickleBuffer(lex_attr_getters)
+        return (
+            unpickle_vocab,
+            (
+                self.strings,
+                self.vectors,
+                self.morphology,
+                self._unused_object,
+                lex_attr_getters,
+                self.lookups,
+                self.get_noun_chunks,
+            ),
+        )
+
 
 def pickle_vocab(vocab):
     sstore = vocab.strings
@@ -641,6 +658,3 @@ def unpickle_vocab(sstore, vectors, morphology, _unused_object,
     vocab.lookups = lookups
     vocab.get_noun_chunks = get_noun_chunks
     return vocab
-
-
-copy_reg.pickle(Vocab, pickle_vocab, unpickle_vocab)
