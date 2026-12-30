@@ -811,6 +811,32 @@ def test_permitted_package_names():
     assert _is_permitted_package_name("package-") == False
 
 
+@pytest.mark.issue(4748)
+def test_debug_data_streams_corpora(tmp_path, capsys):
+    from unittest.mock import patch
+    from weakref import WeakSet
+
+    from spacy.cli.debug_data import debug_data
+
+    def corpus(nlp):
+        live_docs = WeakSet()
+        for _ in range(100):
+            doc = nlp.make_doc("Repeated text")
+            live_docs.add(doc)
+            yield Example(doc, doc)
+        # The last example may still be in scope, but not the whole corpus.
+        assert len(live_docs) < 100
+
+    config = tmp_path / "config.cfg"
+    English().config.to_disk(config)
+    with patch("spacy.cli.debug_data.resolve_dot_names", return_value=(corpus, corpus)):
+        debug_data(config, silent=False)
+    output = capsys.readouterr().out
+    assert "100 training docs" in output
+    assert "100 evaluation docs" in output
+    assert "1 training examples also in evaluation data" in output
+
+
 def test_debug_data_compile_gold():
     nlp = English()
     pred = Doc(nlp.vocab, words=["Token", ".", "New", "York", "City"])
