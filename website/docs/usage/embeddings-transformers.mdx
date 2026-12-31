@@ -298,6 +298,54 @@ assert isinstance(doc._.custom_attr, TransformerData)
 print(doc._.custom_attr.tensors)
 ```
 
+#### Vietnamese token vectors with PhoBERT {id="transformers-phobert"}
+
+[PhoBERT](https://github.com/VinAIResearch/PhoBERT) expects word-segmented
+Vietnamese. For example, spaCy's Vietnamese tokenizer can produce the token
+`lãi suất`, which PhoBERT expects as `lãi_suất`. Replace spaces only in the
+model input so that the original text and character offsets stay intact.
+
+This example uses Pyvi for spaCy's default Vietnamese tokenizer, PyTorch and
+Hugging Face Transformers (`pip install pyvi torch transformers`). Request
+access to [vinai/phobert-base](https://huggingface.co/vinai/phobert-base)
+and sign in with `hf auth login` before downloading the model. The example
+uses the [safetensors conversion](https://huggingface.co/vinai/phobert-base/discussions/9).
+
+```python
+import spacy
+import torch
+from transformers import AutoModelForMaskedLM, AutoTokenizer
+
+doc = spacy.blank("vi")("Ngân hàng tăng lãi suất.")
+words = [token.text.replace(" ", "_") for token in doc]
+name = "vinai/phobert-base"
+tokenizer = AutoTokenizer.from_pretrained(name)
+model = AutoModelForMaskedLM.from_pretrained(
+    name, revision="b585ebc8c18bad92bbb25a99efa32ea625fb031d", use_safetensors=True
+).base_model.eval()
+
+# Check that each word's subwords line up with the sentence encoding.
+groups = [tokenizer.encode(word, add_special_tokens=False) for word in words]
+inputs = tokenizer(" ".join(words), return_tensors="pt", return_special_tokens_mask=True)
+keep = inputs.pop("special_tokens_mask")[0] == 0
+assert all(groups)
+assert inputs["input_ids"][0, keep].tolist() == [i for group in groups for i in group]
+
+# Exclude special tokens and average each word's subword vectors.
+with torch.no_grad():
+    hidden = model(**inputs).last_hidden_state[0, keep]
+    chunks = hidden.split([len(group) for group in groups])
+    doc.tensor = torch.stack([chunk.mean(0) for chunk in chunks]).float().numpy()
+
+print(doc.tensor.shape)  # (4, 768)
+print(doc[0].text, doc[0].vector.shape)  # Ngân hàng (768,)
+```
+
+Each row of [`Doc.tensor`](/api/doc#attributes) represents one token in this
+sentence. The same word can have different vectors in other sentences, so
+keep these vectors on the document instead of adding them to the shared
+vocabulary with `Vocab.set_vector`.
+
 ### Training usage {id="transformers-training"}
 
 The recommended workflow for training is to use spaCy's
