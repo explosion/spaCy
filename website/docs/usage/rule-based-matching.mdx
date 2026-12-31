@@ -1372,6 +1372,47 @@ doc = nlp("MyCorp Inc. is a company in the U.S.")
 print([(ent.text, ent.label_) for ent in doc.ents])
 ```
 
+#### Recognizing Vietnamese company names and stock tickers {id="entityruler-vietnamese-finance"}
+
+The `EntityRuler` can be used to recognize company names and stock tickers
+in Vietnamese financial news. For example, you can define phrase patterns
+for company names such as Vinamilk and Hòa Phát and their corresponding
+stock tickers, VNM and HPG.
+
+The default Vietnamese tokenizer requires Pyvi. Install it with
+`pip install pyvi` before running this example.
+
+```python
+import spacy
+
+nlp = spacy.blank("vi")
+ruler = nlp.add_pipe("entity_ruler")
+
+patterns = [
+    {"label": "ORG", "pattern": "Vinamilk"},
+    {"label": "ORG", "pattern": "Hòa Phát"},
+    {"label": "TICKER", "pattern": "VNM"},
+    {"label": "TICKER", "pattern": "HPG"},
+]
+
+ruler.add_patterns(patterns)
+
+doc = nlp("Vinamilk (VNM) và Hòa Phát (HPG) công bố doanh thu.")
+
+for ent in doc.ents:
+    print(ent.text, ent.label_)
+
+# Vinamilk ORG
+# VNM TICKER
+# Hòa Phát ORG
+# HPG TICKER
+```
+
+Here, `ORG` identifies company names and `TICKER` is a custom label for
+stock symbols. You can extend the list of patterns to recognize additional
+companies and tickers without training a statistical model.
+
+
 #### Validating and debugging EntityRuler patterns {id="entityruler-pattern-validation",version="2.1.8"}
 
 The entity ruler can validate patterns against a JSON schema with the config
