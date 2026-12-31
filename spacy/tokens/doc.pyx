@@ -127,6 +127,13 @@ class SetEntsDefault(str, Enum):
         return list(cls.__members__.keys())
 
 
+def _id_to_json(strings, id_):
+    """Get the string for an ID, or the ID itself if it's an integer that isn't
+    in the string store (KB IDs and span IDs aren't required to be strings).
+    """
+    return strings[id_] if id_ in strings else id_
+
+
 cdef class Doc:
     """A sequence of Token objects. Access sentences and named entities, export
     annotations to numpy arrays, losslessly serialize to compressed binary
@@ -1621,7 +1628,9 @@ cdef class Doc:
         for span_group in doc_json.get("spans", {}):
             spans = []
             for span in doc_json["spans"][span_group]:
-                char_span = self.char_span(span["start"], span["end"], span["label"], span["kb_id"])
+                char_span = self.char_span(
+                    span["start"], span["end"], span["label"], span["kb_id"], span_id=span.get("id", 0)
+                )
                 if char_span is None:
                     raise ValueError(Errors.E1039.format(obj="span", start=span["start"], end=span["end"]))
                 spans.append(char_span)
@@ -1630,9 +1639,11 @@ cdef class Doc:
         if "ents" in doc_json:
             ents = []
             for ent in doc_json["ents"]:
-                char_span = self.char_span(ent["start"], ent["end"], ent["label"])
+                char_span = self.char_span(
+                    ent["start"], ent["end"], ent["label"], ent.get("kb_id", 0), span_id=ent.get("id", 0)
+                )
                 if char_span is None:
-                    raise ValueError(Errors.E1039.format(obj="entity"), start=ent["start"], end=ent["end"])
+                    raise ValueError(Errors.E1039.format(obj="entity", start=ent["start"], end=ent["end"]))
                 ents.append(char_span)
             self.ents = ents
 
@@ -1668,7 +1679,16 @@ cdef class Doc:
         """
         data = {"text": self.text}
         if self.has_annotation("ENT_IOB"):
-            data["ents"] = [{"start": ent.start_char, "end": ent.end_char, "label": ent.label_} for ent in self.ents]
+            data["ents"] = [
+                {
+                    "start": ent.start_char,
+                    "end": ent.end_char,
+                    "label": ent.label_,
+                    "kb_id": _id_to_json(self.vocab.strings, ent.kb_id),
+                    "id": _id_to_json(self.vocab.strings, ent.id),
+                }
+                for ent in self.ents
+            ]
         if self.has_annotation("SENT_START"):
             sents = list(self.sents)
             data["sents"] = [{"start": sent.start_char, "end": sent.end_char} for sent in sents]
@@ -1697,7 +1717,13 @@ cdef class Doc:
             for span_group in self.spans:
                 data["spans"][span_group] = []
                 for span in self.spans[span_group]:
-                    span_data = {"start": span.start_char, "end": span.end_char, "label": span.label_, "kb_id": span.kb_id_}
+                    span_data = {
+                        "start": span.start_char,
+                        "end": span.end_char,
+                        "label": span.label_,
+                        "kb_id": _id_to_json(self.vocab.strings, span.kb_id),
+                        "id": _id_to_json(self.vocab.strings, span.id),
+                    }
                     data["spans"][span_group].append(span_data)
 
         if underscore:

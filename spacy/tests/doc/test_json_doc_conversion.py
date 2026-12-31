@@ -4,6 +4,7 @@ import srsly
 import spacy
 from spacy import schemas
 from spacy.tokens import Doc, Span, Token
+from spacy.vocab import Vocab
 
 from .test_underscore import clean_underscore  # noqa: F401
 
@@ -99,10 +100,10 @@ def test_doc_to_json(doc):
     assert json_doc["tokens"][0]["pos"] == "VERB"
     assert json_doc["tokens"][0]["tag"] == "VBP"
     assert json_doc["tokens"][0]["dep"] == "ROOT"
-    assert len(json_doc["ents"]) == 1
-    assert json_doc["ents"][0]["start"] == 2  # character offset!
-    assert json_doc["ents"][0]["end"] == 3  # character offset!
-    assert json_doc["ents"][0]["label"] == "ORG"
+    # start and end are character offsets!
+    assert json_doc["ents"] == [
+        {"start": 2, "end": 3, "label": "ORG", "kb_id": "", "id": ""}
+    ]
     assert len(schemas.validate(schemas.DocJSONSchema, json_doc)) == 0
     assert srsly.json_loads(srsly.json_dumps(json_doc)) == json_doc
 
@@ -229,7 +230,13 @@ def test_doc_to_json_span(doc):
     assert "spans" in json_doc
     assert len(json_doc["spans"]) == 1
     assert len(json_doc["spans"]["test"]) == 2
-    assert json_doc["spans"]["test"][0]["start"] == 0
+    assert json_doc["spans"]["test"][0] == {
+        "start": 0,
+        "end": 3,
+        "label": "test",
+        "kb_id": "",
+        "id": "",
+    }
     assert len(schemas.validate(schemas.DocJSONSchema, json_doc)) == 0
 
 
@@ -326,6 +333,49 @@ def test_json_to_doc_spans(doc):
         assert new_doc.spans["test"][i].end == doc.spans["test"][i].end
         assert new_doc.spans["test"][i].label == doc.spans["test"][i].label
         assert new_doc.spans["test"][i].kb_id == doc.spans["test"][i].kb_id
+
+
+def test_json_to_doc_ent_and_span_ids(doc):
+    """Test that KB IDs and span IDs of entities and spans survive a round trip."""
+    doc.ents = [Span(doc, 1, 2, label="ORG", kb_id="Q1", span_id="ent1")]
+    doc.spans["test"] = [Span(doc, 0, 2, label="test", kb_id="Q2", span_id="span1")]
+    json_doc = srsly.json_loads(srsly.json_dumps(doc.to_json()))
+    assert len(schemas.validate(schemas.DocJSONSchema, json_doc)) == 0
+    # Use a new vocab to check that the strings are restored as well
+    new_doc = Doc(Vocab()).from_json(json_doc, validate=True)
+    assert [(e.text, e.label_, e.kb_id_, e.id_) for e in new_doc.ents] == [
+        ("d", "ORG", "Q1", "ent1")
+    ]
+    assert [(s.text, s.label_, s.kb_id_, s.id_) for s in new_doc.spans["test"]] == [
+        ("c d", "test", "Q2", "span1")
+    ]
+
+
+def test_json_to_doc_int_ids(doc):
+    """Test that integer IDs that aren't in the string store are preserved."""
+    doc.ents = [Span(doc, 1, 2, label="ORG", kb_id=12345, span_id=2**64 - 1)]
+    doc.spans["test"] = [Span(doc, 0, 2, label="test", kb_id=12346, span_id=12347)]
+    json_doc = srsly.json_loads(srsly.json_dumps(doc.to_json()))
+    new_doc = Doc(doc.vocab).from_json(json_doc, validate=True)
+    assert [(e.kb_id, e.id) for e in new_doc.ents] == [(12345, 2**64 - 1)]
+    assert [(s.kb_id, s.id) for s in new_doc.spans["test"]] == [(12346, 12347)]
+
+
+def test_json_to_doc_without_ids(doc, doc_json):
+    """Test that Doc.from_json() accepts data created before IDs were included."""
+    doc_json["spans"] = {"test": [{"start": 0, "end": 3, "label": "X", "kb_id": "Q2"}]}
+    new_doc = Doc(doc.vocab).from_json(doc_json, validate=True)
+    assert [(e.text, e.kb_id_, e.id_) for e in new_doc.ents] == [("d", "", "")]
+    assert [(s.text, s.kb_id_, s.id_) for s in new_doc.spans["test"]] == [
+        ("c d", "Q2", "")
+    ]
+
+
+def test_json_to_doc_misaligned_ent(doc, doc_json):
+    """Test that a misaligned entity raises an informative error."""
+    doc_json["ents"][0]["end"] = 4
+    with pytest.raises(ValueError, match="E1039.*entity.*start: 2, end: 4"):
+        Doc(doc.vocab).from_json(doc_json)
 
 
 def test_json_to_doc_sents(doc, doc_without_deps):

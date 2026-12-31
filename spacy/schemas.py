@@ -483,7 +483,7 @@ class DocJSONSchema(BaseModel):
     text: StrictStr = Field(..., title="Document text")
     spans: Optional[
         Dict[StrictStr, List[Dict[StrictStr, Union[StrictStr, StrictInt]]]]
-    ] = Field(None, title="Span information - end/start indices, label, KB ID")
+    ] = Field(None, title="Span information - end/start indices, label, KB ID, span ID")
     tokens: List[Dict[StrictStr, Union[StrictStr, StrictInt]]] = Field(
         ..., title="Token information - ID, start, annotations"
     )
