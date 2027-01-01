@@ -62,6 +62,10 @@ _ordinal_words = [
 _ordinal_endings = ("inci", "ıncı", "nci", "ncı", "uncu", "üncü")
 
 
+def _lower_tr(text):
+    return text.replace("I\u0307", "i").replace("İ", "i").replace("I", "ı").lower()
+
+
 def like_num(text):
     if text.startswith(("+", "-", "±", "~")):
         text = text[1:]
@@ -72,16 +76,18 @@ def like_num(text):
         num, denom = text.split("/")
         if num.isdigit() and denom.isdigit():
             return True
-    text_lower = text.lower()
+    text_lower = _lower_tr(text)
     # Check cardinal number
     if text_lower in _num_words:
         return True
     # Check ordinal number
     if text_lower in _ordinal_words:
         return True
-    if text_lower.endswith(_ordinal_endings):
-        if text_lower[:-3].isdigit() or text_lower[:-4].isdigit():
-            return True
+    for ending in _ordinal_endings:
+        if text_lower.endswith(ending):
+            stem = text_lower[: -len(ending)].rstrip("'’")
+            if stem.isdigit():
+                return True
     return False
 
 
