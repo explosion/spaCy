@@ -42,7 +42,53 @@ def test_tr_lex_attrs_like_number_cardinal_ordinal(word):
     assert like_num(word)
 
 
-@pytest.mark.parametrize("word", ["beş", "yedi", "yedinci", "birinci", "milyonuncu"])
-def test_tr_lex_attrs_capitals(word):
+@pytest.mark.parametrize(
+    ("word", "upper"),
+    [
+        ("beş", "BEŞ"),
+        ("yedi", "YEDİ"),
+        ("yedinci", "YEDİNCİ"),
+        ("birinci", "BİRİNCİ"),
+        ("milyonuncu", "MİLYONUNCU"),
+    ],
+)
+def test_tr_lex_attrs_capitals(word, upper):
     assert like_num(word)
-    assert like_num(word.upper())
+    assert like_num(upper)
+
+
+@pytest.mark.parametrize(
+    "word",
+    [
+        "BİR",
+        "İKİ",
+        "İki",
+        "ALTI",
+        "YEDİ",
+        "SEKİZ",
+        "KIRK",
+        "ALTMIŞ",
+        "BİN",
+        "MİLYON",
+        "MİLYAR",
+        "BİRİNCİ",
+        "İKİNCİ",
+        "ALTINCI",
+        "KIRKINCI",
+        "ALTMIŞINCI",
+        "MİLYONUNCU",
+        "1'inci",
+        "2'nci",
+        "5'inci",
+        "100'üncü",
+        "1'İNCİ",
+        "100’ÜNCÜ",
+    ],
+)
+def test_tr_lex_attrs_turkish_uppercase_and_apostrophe_ordinals(word):
+    assert like_num(word)
+
+
+@pytest.mark.parametrize("word", ["inci", "'inci", "abc'inci", "İSTANBUL"])
+def test_tr_lex_attrs_non_numbers(word):
+    assert not like_num(word)
