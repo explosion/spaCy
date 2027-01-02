@@ -72,6 +72,11 @@ def ar_tokenizer():
 
 
 @pytest.fixture(scope="session")
+def az_tokenizer():
+    return get_lang_class("az")().tokenizer
+
+
+@pytest.fixture(scope="session")
 def bg_tokenizer():
     return get_lang_class("bg")().tokenizer
 
